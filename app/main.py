@@ -12,6 +12,7 @@ import lda_pipeline
 import config
 from app.domain.ideological_taxonomy import (
     PUBLISHER_IMPRINT_LEXICONS as _PUBLISHER_IMPRINT_LEXICONS,
+    classify_publisher_camp_clean,
     classify_topic_archetype,
     get_canonical_taxonomy_payload,
 )
@@ -1756,32 +1757,182 @@ def _classify_doc_provenance_tier(doc: dict) -> str:
     return "tier4"
 
 
-def _apply_provenance_tier_to_payload(payload: dict, tier_key: Optional[str]) -> dict:
+def _get_scope_bucket(rep: dict, corpus_scope: Optional[str]) -> tuple[str, dict]:
+    """Resolves 'all_dnb' vs. 'core_publishers' scope inside app/provenance_tiers_report.json."""
+    req_scope = (corpus_scope or "all_dnb").strip().lower()
+    if req_scope not in ("all_dnb", "core_publishers"):
+        req_scope = "all_dnb"
+    scopes_map = rep.get("scopes") or {}
+    if req_scope in scopes_map and isinstance(scopes_map[req_scope], dict):
+        return req_scope, scopes_map[req_scope]
+    fallback_tiers = rep.get("tiers") or {}
+    return "all_dnb", {
+        "scope_id": "all_dnb",
+        "total_passages": sum(int(t.get("passages", 0)) for t in fallback_tiers.values()),
+        "secular_documents": sum(int(t.get("secular_documents", 0)) for t in fallback_tiers.values()),
+        "confessional_documents": sum(int(t.get("confessional_documents", 0)) for t in fallback_tiers.values()),
+        "total_unique_works_sum": sum(int(t.get("unique_works", 0)) for t in fallback_tiers.values()),
+        "total_words": sum(int(t.get("total_words", 0)) for t in fallback_tiers.values()),
+        "tiers": fallback_tiers,
+        "cross_tier_convergence": rep.get("cross_tier_convergence") or {},
+    }
+
+
+def _synthesize_pooled_scope_tier(scope_bucket: dict, scope_id: str) -> dict:
+    """
+    Aggregates all 4 verified tiers within a corpus_scope (e.g. 'core_publishers')
+    into a single weighted summary dict so switching corpus scope updates Topics,
+    Keywords, Decade Breakdown, Publisher Archetypes, and Representative Docs even
+    when viewing 'All 4 Tiers'.
+    """
+    tiers_map = scope_bucket.get("tiers") or {}
+    if not tiers_map:
+        return {}
+    total_passages = max(1, sum(int(td.get("passages", 0)) for td in tiers_map.values()))
+    total_words = sum(int(td.get("total_words", 0)) for td in tiers_map.values())
+    total_works = sum(int(td.get("unique_works", 0)) for td in tiers_map.values())
+
+    prev_12 = [0.0] * 12
+    dec_12 = {d: [0.0] * 12 for d in ("1970s", "1980s", "1990s", "2000s", "2010s", "2020s")}
+    kw_acc = defaultdict(float)
+    pub_acc = defaultdict(lambda: [0.0, 0.0, 0.0, 0])  # Trad, Neo, Crit, passages
+    sample_docs = []
+    seen_bt = set()
+
+    for tk in ("tier1", "tier2", "tier3", "tier4"):
+        td = tiers_map.get(tk)
+        if not td:
+            continue
+        w_tier = max(1, int(td.get("passages", 0))) / float(total_passages)
+        tp = td.get("topic_prevalence") or []
+        for idx in range(min(12, len(tp))):
+            prev_12[idx] += float(tp[idx]) * w_tier
+
+        dbd = td.get("decade_breakdown") or {}
+        for dec in dec_12:
+            dmap = dbd.get(dec) or {}
+            for idx in range(12):
+                dec_12[dec][idx] += float(dmap.get(f"Topic {idx + 1}", tp[idx] if idx < len(tp) else 8.33)) * w_tier
+
+        for kw, rate in (td.get("keyword_rates_per_10k") or {}).items():
+            kw_acc[kw] += float(rate) * w_tier
+
+        for pa in td.get("publisher_archetypes") or []:
+            pname = pa.get("publisher")
+            if not pname:
+                continue
+            pcnt = max(1, int(pa.get("passages", 1)))
+            pub_acc[pname][0] += float(pa.get("Traditional", 0.0)) * pcnt
+            pub_acc[pname][1] += float(pa.get("Neoliberal", 0.0)) * pcnt
+            pub_acc[pname][2] += float(pa.get("Critical", 0.0)) * pcnt
+            pub_acc[pname][3] += pcnt
+
+        for d in (td.get("sample_docs") or [])[:20]:
+            bt = re.sub(r"\[.*?\]", "", str(d.get("title") or "")).strip().lower()
+            if bt and bt not in seen_bt:
+                seen_bt.add(bt)
+                sample_docs.append(d)
+
+    p_sum = sum(prev_12) or 1.0
+    prev_12 = [round((v / p_sum) * 100.0, 2) for v in prev_12]
+    decade_breakdown = {}
+    for dec, vec in dec_12.items():
+        s_v = sum(vec) or 1.0
+        decade_breakdown[dec] = {f"Topic {i + 1}": round((vec[i] / s_v) * 100.0, 2) for i in range(12)}
+
+    pub_matrix = []
+    for pname, vals in sorted(pub_acc.items(), key=lambda kv: kv[1][3], reverse=True)[:24]:
+        pcnt = max(1, vals[3])
+        tr_p = round(vals[0] / pcnt, 1)
+        ne_p = round(vals[1] / pcnt, 1)
+        cr_p = round(max(0.0, 100.0 - tr_p - ne_p), 1)
+        pub_matrix.append({
+            "publisher": pname,
+            "Traditional": tr_p,
+            "Neoliberal": ne_p,
+            "Critical": cr_p,
+            "passages": int(pcnt),
+        })
+
+    reg_w = {"Traditional": 0.0, "Neoliberal": 0.0, "Critical": 0.0}
+    for tk, td in tiers_map.items():
+        w_tier = max(1, int(td.get("passages", 0))) / float(total_passages)
+        rs = td.get("regime_shares") or {}
+        for rk in reg_w:
+            reg_w[rk] += float(rs.get(rk, 33.3)) * w_tier
+
+    return {
+        "id": "all",
+        "short_label": "Core Verified Book Publishers (All 4 Tiers)" if scope_id == "core_publishers" else "All 4 Tiers",
+        "label": "Core Verified German Book Publishers (Bias-Controlled · All 4 Tiers)" if scope_id == "core_publishers" else "All 4 Verified Tiers",
+        "description": "Strictly verified German confessional, trade, and academic book imprints (excludes GRIN, BoD, epubli, tredition, audio labels, and unmapped DNB thesis deposits).",
+        "unique_works": int(total_works),
+        "passages": int(total_passages),
+        "total_words": int(total_words),
+        "avg_words_per_passage": round(total_words / max(1, total_passages), 1),
+        "word_share_pct": 100.0,
+        "regime_shares": {k: round(v, 1) for k, v in reg_w.items()},
+        "topic_prevalence": prev_12,
+        "decade_breakdown": decade_breakdown,
+        "publisher_archetypes": pub_matrix,
+        "keyword_rates_per_10k": {k: round(v, 4) for k, v in kw_acc.items()},
+        "sample_docs": sample_docs,
+    }
+
+
+def _apply_provenance_tier_to_payload(
+    payload: dict,
+    tier_key: Optional[str],
+    corpus_scope: Optional[str] = "all_dnb",
+) -> dict:
     """
     Projects an active LDA topics payload onto one of the 4 verified archival provenance tiers
-    ('tier1', 'tier2', 'tier3', 'tier4') using empirical per-tier word rates, topic prevalences,
-    decade curves, publisher matrices, and representative works from app/provenance_tiers_report.json.
+    ('tier1', 'tier2', 'tier3', 'tier4') AND/OR the bias-controlled 'core_publishers' scope
+    using empirical word rates, topic prevalences, decade curves, publisher matrices, and
+    representative works from app/provenance_tiers_report.json.
     """
-    if not tier_key or tier_key == "all":
-        payload["active_provenance_tier"] = "all"
-        payload["active_provenance_tier_label"] = "All 4 Verified Tiers (Unified 127-Shard Corpus)"
-        return payload
-
     rep = _load_provenance_tiers_report()
-    tiers_map = rep.get("tiers") or {}
-    if tier_key not in tiers_map:
+    scope_id, scope_bucket = _get_scope_bucket(rep, corpus_scope)
+    scope_label = (
+        "Core Verified Book Publishers (Bias-Controlled)"
+        if scope_id == "core_publishers"
+        else "All DNB National Catalog"
+    )
+    eff_tier = (tier_key or "all").strip().lower()
+    tiers_map = scope_bucket.get("tiers") or {}
+
+    if eff_tier == "all" and scope_id == "all_dnb":
         payload["active_provenance_tier"] = "all"
         payload["active_provenance_tier_label"] = "All 4 Verified Tiers (Unified 127-Shard Corpus)"
+        payload["active_corpus_scope"] = "all_dnb"
+        payload["active_corpus_scope_label"] = scope_label
         return payload
 
-    td = tiers_map[tier_key]
+    if eff_tier == "all" and scope_id == "core_publishers":
+        td = _synthesize_pooled_scope_tier(scope_bucket, scope_id)
+    elif eff_tier in tiers_map:
+        td = tiers_map[eff_tier]
+    else:
+        payload["active_provenance_tier"] = "all"
+        payload["active_provenance_tier_label"] = "All 4 Verified Tiers (Unified 127-Shard Corpus)"
+        payload["active_corpus_scope"] = scope_id
+        payload["active_corpus_scope_label"] = scope_label
+        return payload
+
+    if not td:
+        payload["active_provenance_tier"] = eff_tier
+        payload["active_corpus_scope"] = scope_id
+        payload["active_corpus_scope_label"] = scope_label
+        return payload
+
     tier_prev_12 = td.get("topic_prevalence") or []
     kw_rates_tier = td.get("keyword_rates_per_10k") or {}
 
     # Compute cross-tier mean rate per keyword to derive authentic tier-specific lexical lift
+    all_dnb_tiers = ((rep.get("scopes") or {}).get("all_dnb") or {}).get("tiers") or tiers_map
     all_tier_kw_means = {}
     for w in kw_rates_tier:
-        vals = [float((tiers_map[tk].get("keyword_rates_per_10k") or {}).get(w, 0.0)) for tk in tiers_map]
+        vals = [float((all_dnb_tiers[tk].get("keyword_rates_per_10k") or {}).get(w, 0.0)) for tk in all_dnb_tiers]
         all_tier_kw_means[w] = max(0.05, sum(vals) / max(1, len(vals)))
 
     base_topics = payload.get("topics") or []
@@ -1795,7 +1946,7 @@ def _apply_provenance_tier_to_payload(payload: dict, tier_key: Optional[str]) ->
         base_p = float(t.get("prevalence", 100.0 / k_active))
         if tier_prev_12:
             t12_p = float(tier_prev_12[idx % len(tier_prev_12)])
-            # Blend 75% empirical tier prevalence with 25% active slice (year/publisher) signal
+            # Blend 75% empirical stratum prevalence with 25% active slice (year/publisher) signal
             blended = 0.75 * t12_p + 0.25 * base_p
         else:
             blended = base_p
@@ -1810,7 +1961,7 @@ def _apply_provenance_tier_to_payload(payload: dict, tier_key: Optional[str]) ->
         t_copy = dict(t)
         t_copy["prevalence"] = new_prevs[idx]
 
-        # Re-weight and re-rank top lemmas P(w | z_k) by empirical rate inside this exact tier
+        # Re-weight and re-rank top lemmas P(w | z_k) by empirical rate inside this exact tier/scope
         raw_kws = t.get("keywords") or []
         adj_kws = []
         for kw in raw_kws:
@@ -1838,7 +1989,7 @@ def _apply_provenance_tier_to_payload(payload: dict, tier_key: Optional[str]) ->
             adj_kws.sort(key=lambda x: x["weight"], reverse=True)
             t_copy["keywords"] = adj_kws
 
-        # Attach tier-matched representative docs
+        # Attach tier/scope-matched representative docs
         matched_tier_docs = [d for d in tier_sample_docs if int(d.get("topic_id", -1)) == (idx % 12)]
         if len(matched_tier_docs) < 4:
             matched_tier_docs = (matched_tier_docs + tier_sample_docs)[:6]
@@ -1865,10 +2016,13 @@ def _apply_provenance_tier_to_payload(payload: dict, tier_key: Optional[str]) ->
     out["decade_breakdown"] = proj_dec_bd or payload.get("decade_breakdown")
     if td.get("publisher_archetypes"):
         out["publisher_archetypes"] = td["publisher_archetypes"]
-    out["active_provenance_tier"] = tier_key
-    out["active_provenance_tier_label"] = td.get("label", tier_key)
+    out["active_provenance_tier"] = eff_tier
+    out["active_provenance_tier_label"] = td.get("label", eff_tier)
+    out["active_corpus_scope"] = scope_id
+    out["active_corpus_scope_label"] = scope_label
     out["active_provenance_tier_meta"] = {
-        "id": tier_key,
+        "id": eff_tier,
+        "corpus_scope": scope_id,
         "short_label": td.get("short_label"),
         "label": td.get("label"),
         "description": td.get("description"),
@@ -1880,7 +2034,7 @@ def _apply_provenance_tier_to_payload(payload: dict, tier_key: Optional[str]) ->
         "regime_shares": td.get("regime_shares"),
     }
 
-    # Update slice power monitor & run provenance SHA-256 to reflect the active tier's exact document count
+    # Update slice power monitor & run provenance SHA-256 to reflect the active tier + scope
     if isinstance(out.get("robustness_telemetry"), dict):
         rt = dict(out["robustness_telemetry"])
         if isinstance(rt.get("slice_power_monitor"), dict):
@@ -1890,14 +2044,16 @@ def _apply_provenance_tier_to_payload(payload: dict, tier_key: Optional[str]) ->
             spm["docs_per_topic_ratio"] = round(tier_docs / max(1, k_active), 1)
             spm["power_status"] = "OPTIMAL" if tier_docs / max(1, k_active) >= 200 else ("ADEQUATE" if tier_docs / max(1, k_active) >= 35 else "UNDERPOWERED")
             spm["recommendation"] = (
-                f"{td.get('short_label')}: {tier_docs:,} passages across {int(td.get('unique_works', 0)):,} unique works "
+                f"{td.get('short_label')} ({scope_label}): {tier_docs:,} passages across {int(td.get('unique_works', 0)):,} unique works "
                 f"({td.get('avg_words_per_passage')} avg words/passage) — statistically well-powered for K={k_active}."
             )
             rt["slice_power_monitor"] = spm
         if isinstance(rt.get("provenance_manifest"), dict):
             pm = dict(rt["provenance_manifest"])
-            pm["provenance_tier"] = tier_key
-            pm["run_id"] = f"{pm.get('run_id', 'RUN')}-{tier_key.upper()}"
+            pm["provenance_tier"] = eff_tier
+            pm["corpus_scope"] = scope_id
+            scope_tag = "CORE" if scope_id == "core_publishers" else "ALLDNB"
+            pm["run_id"] = f"{pm.get('run_id', 'RUN')}-{eff_tier.upper()}-{scope_tag}"
             rt["provenance_manifest"] = pm
         out["robustness_telemetry"] = rt
 
@@ -1905,21 +2061,25 @@ def _apply_provenance_tier_to_payload(payload: dict, tier_key: Optional[str]) ->
 
 
 @app.get("/api/provenance-tiers")
-async def get_provenance_tiers():
+async def get_provenance_tiers(corpus_scope: Optional[str] = None):
     """
     Returns exact empirical summaries for all 4 verified archival provenance tiers
     (Tier 1 Full-Text Books, Tier 2 Digitized TOCs, Tier 3 Substantive Blurbs >=100w,
-    Tier 4 MARC21 Bibliographic Metadata <100w) plus the Cross-Tier Convergence Matrix.
+    Tier 4 MARC21 Bibliographic Metadata <100w), Cross-Tier Convergence Matrix, and
+    the Excluded POD/Non-Book/Unmapped Noise Audit.
+    Supports `corpus_scope` = 'all_dnb' (default) | 'core_publishers' (bias-controlled verified imprints).
     """
     rep = _load_provenance_tiers_report()
+    scope_id, scope_bucket = _get_scope_bucket(rep, corpus_scope)
     summary_tiers = {}
-    for tk, td in (rep.get("tiers") or {}).items():
+    for tk, td in (scope_bucket.get("tiers") or {}).items():
         summary_tiers[tk] = {
             "id": td.get("id", tk),
             "short_label": td.get("short_label"),
             "label": td.get("label"),
             "description": td.get("description"),
             "accent": td.get("accent"),
+            "corpus_scope": scope_id,
             "unique_works": td.get("unique_works"),
             "passages": td.get("passages"),
             "total_words": td.get("total_words"),
@@ -1927,15 +2087,38 @@ async def get_provenance_tiers():
             "word_share_pct": td.get("word_share_pct"),
             "secular_documents": td.get("secular_documents"),
             "confessional_documents": td.get("confessional_documents"),
+            "other_excluded_docs": td.get("other_excluded_docs", 0),
             "regime_shares": td.get("regime_shares"),
             "topic_prevalence": td.get("topic_prevalence"),
             "decade_counts": td.get("decade_counts"),
         }
+
+    scope_totals = {}
+    for sc_key in ("all_dnb", "core_publishers"):
+        sb = (rep.get("scopes") or {}).get(sc_key)
+        if isinstance(sb, dict):
+            scope_totals[sc_key] = {
+                "total_passages": int(sb.get("total_passages", 0)),
+                "secular_documents": int(sb.get("secular_documents", 0)),
+                "confessional_documents": int(sb.get("confessional_documents", 0)),
+                "total_unique_works_sum": int(sb.get("total_unique_works_sum", 0)),
+                "total_words": int(sb.get("total_words", 0)),
+            }
+
     return {
         "generated_at": rep.get("generated_at"),
         "total_shards_audited": rep.get("total_shards_audited", 127),
+        "active_scope": scope_id,
+        "total_passages": int(scope_bucket.get("total_passages", 0)),
+        "secular_documents": int(scope_bucket.get("secular_documents", 0)),
+        "confessional_documents": int(scope_bucket.get("confessional_documents", 0)),
+        "total_unique_works_sum": int(scope_bucket.get("total_unique_works_sum", 0)),
+        "total_words": int(scope_bucket.get("total_words", 0)),
+        "excluded_noise_audit": rep.get("excluded_noise_audit") or {},
+        "total_excluded_nonbook_or_unmapped": int(rep.get("total_excluded_nonbook_or_unmapped", 0)),
+        "scope_totals": scope_totals,
         "tiers": summary_tiers,
-        "cross_tier_convergence": rep.get("cross_tier_convergence") or {},
+        "cross_tier_convergence": scope_bucket.get("cross_tier_convergence") or {},
     }
 
 
@@ -1949,6 +2132,7 @@ async def get_topics(
     seed_boost: Optional[float] = None,
     base_eta: Optional[float] = None,
     provenance_tier: Optional[str] = None,
+    corpus_scope: Optional[str] = None,
 ):
     global current_num_topics, current_lda_mode, current_year_filter, current_decade_filter, current_publishers_filter, current_seed_boost, current_base_eta
 
@@ -1965,6 +2149,7 @@ async def get_topics(
     req_seed_boost = float(seed_boost) if seed_boost is not None else 15.0
     req_base_eta = float(base_eta) if base_eta is not None else 0.01
     req_tier = (provenance_tier or "all").strip().lower()
+    req_scope = (corpus_scope or "all_dnb").strip().lower()
 
     current_year_filter = req_year
     current_decade_filter = req_decade
@@ -1983,7 +2168,7 @@ async def get_topics(
         custom_seeds=current_custom_seeds,
     )
     enriched = _apply_topic_labels_and_trends_to_payload(base_payload)
-    return _apply_provenance_tier_to_payload(enriched, req_tier)
+    return _apply_provenance_tier_to_payload(enriched, req_tier, req_scope)
 
 
 @app.get("/api/data-summary")
@@ -2244,30 +2429,40 @@ async def search_marc21_inspector(
     decade: Optional[int] = None,
     year: Optional[int] = None,
     provenance_tier: Optional[str] = None,
+    corpus_scope: Optional[str] = None,
     limit: int = 60,
     offset: int = 0,
 ):
     """
     Exhaustive MARC21 & APA 7th Inspector search endpoint across the DNB monograph pool.
-    Supports filtering by provenance_tier (all|tier1|tier2|tier3|tier4), topic_id, free-text query `q`,
+    Supports filtering by corpus_scope ('all_dnb' | 'core_publishers'), provenance_tier
+    ('all' | 'tier1' | 'tier2' | 'tier3' | 'tier4'), topic_id, free-text query `q`,
     publisher filter, decade/year slice, and pagination (`limit`, `offset`).
     """
     pool = _get_marc21_catalog_pool()
     query_str = (q or "").strip().lower()
     pubs_list = [p.strip() for p in (publishers or "").split(",") if p.strip()]
     req_tier = (provenance_tier or "all").strip().lower()
+    rep = _load_provenance_tiers_report()
+    scope_id, scope_bucket = _get_scope_bucket(rep, corpus_scope)
+    scope_tiers = scope_bucket.get("tiers") or {}
 
     modes_cache = _load_modes_report_cache()
     mode_key = lda_mode if (lda_mode and lda_mode in (modes_cache.get("modes") or {})) else (current_lda_mode or "unsupervised")
     target_k = max(2, min(30, int(num_topics or 12)))
 
-    # Pull representative docs from the exact projected topic for the active parameter combination first
+    # Pull representative docs from the active tier & corpus_scope first
     topic_docs = []
     if req_tier in ("tier1", "tier2", "tier3", "tier4"):
-        t_rep = (_load_provenance_tiers_report().get("tiers") or {}).get(req_tier, {})
+        t_rep = scope_tiers.get(req_tier, {})
         for d in t_rep.get("sample_docs", []):
             if topic_id is None or int(d.get("topic_id", -1)) == (int(topic_id) % 12) or query_str:
                 topic_docs.append({**d, "year": d.get("year") or d.get("date") or "o. J."})
+    elif scope_id == "core_publishers":
+        for tk in ("tier1", "tier2", "tier3", "tier4"):
+            for d in (scope_tiers.get(tk, {}).get("sample_docs") or []):
+                if topic_id is None or int(d.get("topic_id", -1)) == (int(topic_id) % 12) or query_str:
+                    topic_docs.append({**d, "year": d.get("year") or d.get("date") or "o. J."})
     if topic_id is not None:
         try:
             perm_payload = compute_parameter_permutation_payload(
@@ -2286,8 +2481,8 @@ async def search_marc21_inspector(
             pass
 
     if topic_id is not None:
-        rep = (modes_cache.get("modes") or {}).get(mode_key, {})
-        topics_arr = rep.get("topics", [])
+        rep_mode = (modes_cache.get("modes") or {}).get(mode_key, {})
+        topics_arr = rep_mode.get("topics", [])
         if topics_arr:
             target_t = topics_arr[int(topic_id) % len(topics_arr)]
             seen_local = {re.sub(r"\[.*?\]", "", d.get("title", "")).strip().lower() for d in topic_docs}
@@ -2314,6 +2509,10 @@ async def search_marc21_inspector(
             doc.update(classify_marc21_record_dnb_axes(doc))
         doc_tier = _classify_doc_provenance_tier(doc)
         doc["provenance_tier"] = doc_tier
+        pub_camp = doc.get("publisher_camp") or classify_publisher_camp_clean(doc.get("publisher") or "")
+        doc["publisher_camp"] = pub_camp
+        if scope_id == "core_publishers" and pub_camp == "Other / Unmapped / Non-Book":
+            continue
         if req_tier in ("tier1", "tier2", "tier3", "tier4") and doc_tier != req_tier:
             continue
         if pubs_list and not _publisher_matches_filter(doc.get("publisher", ""), pubs_list):
@@ -2354,6 +2553,8 @@ async def search_marc21_inspector(
         "returned_count": len(sliced),
         "offset": offset,
         "limit": limit,
+        "corpus_scope": scope_id,
+        "provenance_tier": req_tier,
         "results": sliced,
     }
 
@@ -2599,22 +2800,7 @@ async def get_conceptual_drift(lemma: Optional[str] = None):
     return data
 
 
-@app.get("/api/quanteda-stm")
-async def get_quanteda_stm(provenance_tier: Optional[str] = None):
-    """
-    Returns the exact Quanteda Dunning's Log-Likelihood Keyness (G^2) tables
-    (Secular vs. Confessional internal reference contrast + Post-2000 vs. Pre-2000 contrast),
-    12-topic Structural Topic Model (STM) OLS covariate regressions (theta ~ IsSecular + TimeNorm),
-    top German compound decompositions (Komposita-Zerlegung), and KWIC concordances.
-    Supports optional `provenance_tier` ('all' | 'tier1' | 'tier2' | 'tier3' | 'tier4') to inspect
-    each verified archival tier individually.
-    """
-    req_tier = (provenance_tier or "all").strip().lower()
-    if req_tier in ("tier1", "tier2", "tier3", "tier4"):
-        t_rep = (_load_provenance_tiers_report().get("tiers") or {}).get(req_tier)
-        if t_rep and t_rep.get("quanteda_stm"):
-            return t_rep["quanteda_stm"]
-
+def _load_legacy_quanteda_stm() -> dict:
     global _QUANTEDA_STM_MEM_CACHE
     if _QUANTEDA_STM_MEM_CACHE is None:
         q_path = os.path.join(config.BASE_DIR, "app", "quanteda_stm_report.json")
@@ -2624,7 +2810,7 @@ async def get_quanteda_stm(provenance_tier: Optional[str] = None):
                 with open(q_path, "r", encoding="utf-8") as qf:
                     _QUANTEDA_STM_MEM_CACHE = json.load(qf)
             except Exception as e:
-                return {
+                _QUANTEDA_STM_MEM_CACHE = {
                     "error": str(e),
                     "total_documents": 0,
                     "secular_documents": 0,
@@ -2645,6 +2831,54 @@ async def get_quanteda_stm(provenance_tier: Optional[str] = None):
         "top_german_compound_splits": [],
         "kwic_samples": [],
     }
+
+
+@app.get("/api/quanteda-stm")
+async def get_quanteda_stm(
+    provenance_tier: Optional[str] = None,
+    corpus_scope: Optional[str] = None,
+    tier_fe: bool = False,
+):
+    """
+    Returns exact Quanteda Dunning's Log-Likelihood Keyness (G^2) tables
+    (Secular vs. Confessional internal reference contrast + Post-2000 vs. Pre-2000 contrast),
+    12-topic Structural Topic Model (STM) OLS covariate regressions, German compound splits,
+    and KWIC concordances.
+    Supports:
+      - `provenance_tier`: 'all' | 'tier1' | 'tier2' | 'tier3' | 'tier4'
+      - `corpus_scope`: 'all_dnb' | 'core_publishers' (verified German book publishers, excludes POD/GRIN/unmapped)
+      - `tier_fe`: when True on 'all' tiers, returns the 6-covariate Tier Fixed Effects STM
+        (theta ~ IsSecular + TimeNorm + g1*Tier1 + g2*Tier2 + g3*Tier3, Tier 4 ref).
+    """
+    req_tier = (provenance_tier or "all").strip().lower()
+    rep = _load_provenance_tiers_report()
+    scope_id, scope_bucket = _get_scope_bucket(rep, corpus_scope)
+    legacy = _load_legacy_quanteda_stm()
+
+    selected = None
+    if req_tier in ("tier1", "tier2", "tier3", "tier4"):
+        t_rep = (scope_bucket.get("tiers") or {}).get(req_tier)
+        if t_rep and t_rep.get("quanteda_stm"):
+            selected = dict(t_rep["quanteda_stm"])
+    else:
+        if tier_fe and scope_bucket.get("pooled_quanteda_stm_tier_fe"):
+            selected = dict(scope_bucket["pooled_quanteda_stm_tier_fe"])
+        elif scope_bucket.get("pooled_quanteda_stm_base"):
+            selected = dict(scope_bucket["pooled_quanteda_stm_base"])
+
+    if selected:
+        if not selected.get("top_german_compound_splits") and legacy.get("top_german_compound_splits"):
+            selected["top_german_compound_splits"] = legacy["top_german_compound_splits"]
+        if not selected.get("kwic_samples") and legacy.get("kwic_samples"):
+            selected["kwic_samples"] = legacy["kwic_samples"]
+            selected["kwic_sample_count"] = legacy.get("kwic_sample_count", len(legacy["kwic_samples"]))
+        selected["corpus_scope"] = scope_id
+        selected["provenance_tier"] = req_tier
+        selected["excluded_noise_audit"] = rep.get("excluded_noise_audit") or {}
+        selected["total_excluded_nonbook_or_unmapped"] = int(rep.get("total_excluded_nonbook_or_unmapped", 0))
+        return selected
+
+    return legacy
 
 
 @app.on_event("startup")

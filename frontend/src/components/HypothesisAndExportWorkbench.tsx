@@ -33,6 +33,7 @@ import {
   type SLDADiagnostics,
   type QuantedaSTMReport,
   type ProvenanceTier,
+  type CorpusScope,
 } from '../hooks/useLDA';
 import { QuantedaKeynessAndSTMPanel } from './QuantedaKeynessAndSTMPanel';
 import { InfoTooltip } from './InfoTooltip';
@@ -65,6 +66,10 @@ interface HypothesisAndExportWorkbenchProps {
   quantedaStm?: QuantedaSTMReport | null;
   activeTier?: ProvenanceTier;
   onSelectTier?: (tier: ProvenanceTier) => void;
+  corpusScope?: CorpusScope;
+  onSelectCorpusScope?: (scope: CorpusScope) => void;
+  tierFixedEffects?: boolean;
+  onToggleTierFixedEffects?: (enabled: boolean) => void;
 }
 
 const DEFAULT_SEEDS: Record<string, string[]> = {
@@ -130,6 +135,10 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
   quantedaStm,
   activeTier = 'all',
   onSelectTier,
+  corpusScope = 'all_dnb',
+  onSelectCorpusScope,
+  tierFixedEffects = true,
+  onToggleTierFixedEffects,
 }) => {
   // Module 5 State: Custom Seed Lexicon Editor & Hyperparameters
   const [localSeeds, setLocalSeeds] = useState<Record<string, string[]>>(DEFAULT_SEEDS);
@@ -242,6 +251,11 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
         )
         .join('\n');
 
+      const stmHasFe = Boolean(
+        quantedaStm?.tier_fixed_effects_active &&
+          (quantedaStm?.stm_covariate_regressions || []).some((r) => Boolean(r.tier_fixed_effects))
+      );
+      const fmtPctLatex = (v: number) => (v >= 0 ? `+${v.toFixed(2)}\\%` : `${v.toFixed(2)}\\%`);
       const stmRows = (quantedaStm?.stm_covariate_regressions || [])
         .map((r) => {
           const tId = `T${String(r.topic_id).padStart(2, '0')}`;
@@ -249,27 +263,35 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
             .replace(/^Topic\s+\d+\s*\(/, '')
             .replace(/\)$/, '')
             .replace(/&/g, '\\&');
-          const b1 =
-            r.secular_vs_confessional_effect_pct >= 0
-              ? `+${r.secular_vs_confessional_effect_pct.toFixed(2)}\\%`
-              : `${r.secular_vs_confessional_effect_pct.toFixed(2)}\\%`;
-          const b2 =
-            r.diachronic_1970_2025_shift_pct >= 0
-              ? `+${r.diachronic_1970_2025_shift_pct.toFixed(2)}\\%`
-              : `${r.diachronic_1970_2025_shift_pct.toFixed(2)}\\%`;
+          const b1 = fmtPctLatex(r.secular_vs_confessional_effect_pct);
+          const b2 = fmtPctLatex(r.diachronic_1970_2025_shift_pct);
+          if (stmHasFe && r.tier_fixed_effects) {
+            const g1 = fmtPctLatex(r.tier_fixed_effects.tier1_fe.effect_pct);
+            const g2 = fmtPctLatex(r.tier_fixed_effects.tier2_fe.effect_pct);
+            const g3 = fmtPctLatex(r.tier_fixed_effects.tier3_fe.effect_pct);
+            return `    ${tId} & ${safeLbl} & ${b1} & ${r.secular_t_stat.toFixed(1)} & ${b2} & ${r.diachronic_t_stat.toFixed(1)} & ${g1} & ${g2} & ${g3} \\\\`;
+          }
           return `    ${tId} & ${safeLbl} & ${b1} & ${r.secular_t_stat.toFixed(1)} & ${b2} & ${r.diachronic_t_stat.toFixed(1)} \\\\`;
         })
         .join('\n');
 
+      const stmScopeLabel = corpusScope === 'core_publishers' ? 'Core Verified Book Publishers' : 'All DNB Catalog';
+      const stmFormula = stmHasFe
+        ? '$\\theta_{d,k} \\sim \\text{IsSecular}_d + \\text{TimeNorm}_d + \\gamma_1 \\text{Tier1} + \\gamma_2 \\text{Tier2} + \\gamma_3 \\text{Tier3}$'
+        : '$\\theta_{d,k} \\sim \\text{IsSecular}_d + \\text{TimeNorm}_d$';
+      const stmColSpec = stmHasFe ? 'lp{4.4cm}rrrrrrr' : 'lp{5.8cm}rrrr';
+      const stmFeHeaders = stmHasFe
+        ? ' & \\textbf{$\\gamma_1$ T1} & \\textbf{$\\gamma_2$ T2} & \\textbf{$\\gamma_3$ T3}'
+        : '';
       const stmLatexBlock = stmRows
         ? `\n\n\\begin{table}[htbp]
   \\centering
-  \\caption{12-Topic Structural Topic Model (STM) Covariate Regressions ($D = ${(quantedaStm?.total_documents || 10612079).toLocaleString()}$, $\\theta_{d,k} \\sim \\text{IsSecular}_d + \\text{TimeNorm}_d$)}
+  \\caption{12-Topic Structural Topic Model (STM) Covariate Regressions (${stmScopeLabel}, $D = ${(quantedaStm?.total_documents || 10612079).toLocaleString()}$, ${stmFormula})}
   \\label{tab:stm_covariate_regressions}
   \\footnotesize
-  \\begin{tabular}{lp{5.8cm}rrrr}
+  \\begin{tabular}{${stmColSpec}}
     \\toprule
-    \\textbf{ID} & \\textbf{Regime \\& Top German Lemmas} & \\textbf{$\\beta_1$ Ownership} & \\textbf{$t_1$} & \\textbf{$\\beta_2$ 1970--2025} & \\textbf{$t_2$} \\\\
+    \\textbf{ID} & \\textbf{Regime \\& Top German Lemmas} & \\textbf{$\\beta_1$ Ownership} & \\textbf{$t_1$} & \\textbf{$\\beta_2$ 1970--2025} & \\textbf{$t_2$}${stmFeHeaders} \\\\
     \\midrule
 ${stmRows}
     \\bottomrule
@@ -794,7 +816,7 @@ if __name__ == "__main__":
       {/* =====================================================================
           MODULE 4: QUANTEDA DUNNING'S G² KEYNESS BUTTERFLY & 12-TOPIC STM TABLE
          ===================================================================== */}
-      <QuantedaKeynessAndSTMPanel quantedaStm={quantedaStm ?? null} activeTier={activeTier} onSelectTier={onSelectTier} />
+      <QuantedaKeynessAndSTMPanel quantedaStm={quantedaStm ?? null} activeTier={activeTier} onSelectTier={onSelectTier} corpusScope={corpusScope} onSelectCorpusScope={onSelectCorpusScope} tierFixedEffects={tierFixedEffects} onToggleTierFixedEffects={onToggleTierFixedEffects} />
 
       {/* =====================================================================
           MODULE 5: INTERACTIVE CUSTOM SEED-WORD & PRIOR SENSITIVITY WORKBENCH

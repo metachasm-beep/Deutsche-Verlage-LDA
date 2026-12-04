@@ -25,6 +25,7 @@ export interface PublisherArchetypeRow {
 
 export type LDAMode = 'unseeded' | 'unsupervised' | 'seeded' | 'supervised';
 export type ProvenanceTier = 'all' | 'tier1' | 'tier2' | 'tier3' | 'tier4';
+export type CorpusScope = 'core_publishers' | 'all_dnb';
 
 export interface ModeComparisonRow {
   mode: LDAMode;
@@ -75,6 +76,14 @@ export interface KeynessContrastGroup {
   top_reference_keyness: KeynessTermRow[];
 }
 
+export interface TierFixedEffectCoef {
+  effect_pct: number;
+  ci_95: [number, number];
+  t_stat: number;
+  p_value: number;
+  significant: boolean;
+}
+
 export interface STMCovariateRow {
   topic_id: number;
   topic_label: string;
@@ -88,9 +97,20 @@ export interface STMCovariateRow {
   diachronic_t_stat: number;
   diachronic_p_value: number;
   diachronic_significant: boolean;
+  tier_fixed_effects?: {
+    tier1_fe: TierFixedEffectCoef;
+    tier2_fe: TierFixedEffectCoef;
+    tier3_fe: TierFixedEffectCoef;
+  };
 }
 
 export interface QuantedaSTMReport {
+  corpus_scope?: CorpusScope;
+  provenance_tier?: ProvenanceTier;
+  tier_label?: string;
+  tier_fixed_effects_active?: boolean;
+  excluded_noise_audit?: Record<string, number>;
+  total_excluded_nonbook_or_unmapped?: number;
   total_documents: number;
   secular_documents: number;
   confessional_documents: number;
@@ -136,6 +156,8 @@ export const useLDA = () => {
   const [quantedaStm, setQuantedaStm] = useState<QuantedaSTMReport | null>(null);
   const [robustnessTelemetry, setRobustnessTelemetry] = useState<any>(null);
   const [provenanceTier, setProvenanceTier] = useState<ProvenanceTier>('all');
+  const [corpusScope, setCorpusScope] = useState<CorpusScope>('all_dnb');
+  const [tierFixedEffects, setTierFixedEffects] = useState<boolean>(true);
   const [provenanceTiersSummary, setProvenanceTiersSummary] = useState<any>(null);
   const [activeFilters, setActiveFilters] = useState<{
     year: number | null;
@@ -144,11 +166,13 @@ export const useLDA = () => {
     seed_boost?: number;
     base_eta?: number;
     provenance_tier?: ProvenanceTier;
-  }>({ year: null, decade: null, publishers: [], seed_boost: 15.0, base_eta: 0.05, provenance_tier: 'all' });
+    corpus_scope?: CorpusScope;
+  }>({ year: null, decade: null, publishers: [], seed_boost: 15.0, base_eta: 0.05, provenance_tier: 'all', corpus_scope: 'all_dnb' });
 
-  const fetchProvenanceTiers = async () => {
+  const fetchProvenanceTiers = async (scopeOverride?: CorpusScope) => {
     try {
-      const res = await fetch(`${API_BASE}/api/provenance-tiers`);
+      const targetScope = scopeOverride ?? corpusScope;
+      const res = await fetch(`${API_BASE}/api/provenance-tiers?corpus_scope=${encodeURIComponent(targetScope)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setProvenanceTiersSummary(data);
@@ -167,11 +191,20 @@ export const useLDA = () => {
     }
   };
 
-  const fetchQuantedaStm = async (tierOverride?: ProvenanceTier) => {
+  const fetchQuantedaStm = async (
+    tierOverride?: ProvenanceTier,
+    scopeOverride?: CorpusScope,
+    tierFeOverride?: boolean
+  ) => {
     try {
       const targetTier = tierOverride ?? provenanceTier;
-      const tierParam = targetTier && targetTier !== 'all' ? `?provenance_tier=${encodeURIComponent(targetTier)}` : '';
-      const res = await fetch(`${API_BASE}/api/quanteda-stm${tierParam}`);
+      const targetScope = scopeOverride ?? corpusScope;
+      const targetFe = tierFeOverride !== undefined ? tierFeOverride : tierFixedEffects;
+      const params = new URLSearchParams();
+      if (targetTier && targetTier !== 'all') params.set('provenance_tier', targetTier);
+      params.set('corpus_scope', targetScope);
+      if (targetTier === 'all' && targetFe) params.set('tier_fe', 'true');
+      const res = await fetch(`${API_BASE}/api/quanteda-stm?${params.toString()}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: QuantedaSTMReport = await res.json();
       setQuantedaStm(data);
@@ -207,7 +240,8 @@ export const useLDA = () => {
     pubsOverride?: string[],
     seedBoostOverride?: number,
     baseEtaOverride?: number,
-    tierOverride?: ProvenanceTier
+    tierOverride?: ProvenanceTier,
+    scopeOverride?: CorpusScope
   ) => {
     try {
       const targetMode = modeOverride ?? ldaMode;
@@ -218,6 +252,7 @@ export const useLDA = () => {
       const targetSeedBoost = seedBoostOverride ?? activeFilters.seed_boost ?? 15.0;
       const targetBaseEta = baseEtaOverride ?? activeFilters.base_eta ?? 0.05;
       const targetTier = tierOverride ?? provenanceTier;
+      const targetScope = scopeOverride ?? corpusScope;
 
       const data = await ldaClientAdapter.queryTopics({
         ldaMode: targetMode,
@@ -228,6 +263,7 @@ export const useLDA = () => {
         seedBoost: targetSeedBoost,
         baseEta: targetBaseEta,
         provenanceTier: targetTier,
+        corpusScope: targetScope,
       });
       setTopics(data.topics || []);
       if (data.lda_mode) setLdaMode(data.lda_mode as LDAMode);
@@ -238,6 +274,7 @@ export const useLDA = () => {
       if (data.corpus_documents) setCorpusDocuments(data.corpus_documents);
       if (data.vocab_size) setVocabSize(data.vocab_size);
       if (data.active_provenance_tier) setProvenanceTier(data.active_provenance_tier as ProvenanceTier);
+      if (data.active_corpus_scope) setCorpusScope(data.active_corpus_scope as CorpusScope);
       setCoherenceScore(data.coherence_score ?? 0);
       setCvCoherence(data.cv_coherence ?? null);
       setPublisherArchetypes(data.publisher_archetypes || []);
@@ -246,7 +283,7 @@ export const useLDA = () => {
       if (data.seed_lexicons) setSeedLexicons(data.seed_lexicons);
       if (data.religious_boost_words) setReligiousBoostWords(data.religious_boost_words);
       if (data.active_filters) {
-        setActiveFilters({ ...data.active_filters, provenance_tier: targetTier });
+        setActiveFilters({ ...data.active_filters, provenance_tier: targetTier, corpus_scope: targetScope });
       }
       if (data.robustness_telemetry) setRobustnessTelemetry(data.robustness_telemetry);
     } catch (e) {
@@ -271,7 +308,8 @@ export const useLDA = () => {
     publishersOverride?: string[],
     seedBoostOverride?: number,
     baseEtaOverride?: number,
-    tierOverride?: ProvenanceTier
+    tierOverride?: ProvenanceTier,
+    scopeOverride?: CorpusScope
   ) => {
     const showSpinner = topics.length === 0;
     if (showSpinner) setIsTraining(true);
@@ -282,9 +320,11 @@ export const useLDA = () => {
       const activeSeedBoost = seedBoostOverride ?? activeFilters.seed_boost ?? 15.0;
       const activeBaseEta = baseEtaOverride ?? activeFilters.base_eta ?? 0.05;
       const activeTier = tierOverride ?? provenanceTier;
+      const activeScope = scopeOverride ?? corpusScope;
       if (kOverride) setNumTopics(kOverride);
       if (modeOverride) setLdaMode(modeOverride);
       if (tierOverride) setProvenanceTier(tierOverride);
+      if (scopeOverride) setCorpusScope(scopeOverride);
 
       // Stateless single-roundtrip lookup of pre-computed posterior slice (Zero live training)
       await fetchTopics(
@@ -295,7 +335,8 @@ export const useLDA = () => {
         activePubs,
         activeSeedBoost,
         activeBaseEta,
-        activeTier
+        activeTier,
+        activeScope
       );
     } catch (e) {
       console.error("LDA slice query failed", e);
@@ -499,6 +540,10 @@ export const useLDA = () => {
     robustnessTelemetry,
     provenanceTier,
     setProvenanceTier,
+    corpusScope,
+    setCorpusScope,
+    tierFixedEffects,
+    setTierFixedEffects,
     provenanceTiersSummary,
     activeFilters,
     fetchTrends,

@@ -190,3 +190,56 @@ def get_canonical_taxonomy_payload() -> dict:
         "religious_boost_keywords": list(config.RELIGIOUS_VOICE_KEYWORDS),
         "publisher_regime_map": {k: sorted(list(v)) for k, v in PUBLISHER_REGIME_MAP.items()},
     }
+
+
+SECULAR_PUBLISHERS_CORE: set[str] = {
+    "suhrkamp", "rowohlt", "fischer", "alibri", "wagenbach", "kiepenheuer", "klett",
+    "beck", "campus", "insel", "meiner", "wallstein", "transcript", "springer", "gruyter",
+    "budrich", "oekom", "nomos", "alber", "fink", "frommann", "böhlau", "schwabe",
+    "metzler", "peter lang", "lit verlag", "duncker", "brill", "gräfe und unzer",
+    "kamphausen", "goldmann", "arkana", "piper", "hanser", "diogenes", "dtv",
+    "aufbau", "ullstein", "heyne", "droemer", "knaur", "lübbe", "reclam",
+    "matthes & seitz", "beltz", "junius", "klostermann", "penguin", "random house",
+    "hoffmann und campe", "luchterhand", "dumont", "ch. links", "rotbuch", "dietz",
+    "vsa", "dampfboot", "juventa", "verbrecher", "konkret",
+}
+
+CONFESSIONAL_PUBLISHERS_CORE: set[str] = {
+    "herder", "evangelische verlagsanstalt", "gütersloher verlagshaus", "patmos", "kösel",
+    "vandenhoeck", "mohr", "kohlhammer", "schöningh", "aschendorff", "pustet", "echter",
+    "bonifatius", "neukirchener", "calwer", "grünewald", "kaiser", "kreuz", "schwabenverlag",
+    "benziger", "tvz", "theologisch", "st. benno", "brockhaus", "luther-verlag", "bibelwelt",
+    "butzon", "bercker", "knecht", "claudius", "quell", "bibelwerk", "brunnen",
+    "francke", "christliche verlagsgesellschaft", "verlagsanstalt", "kirche", "bistum",
+    "diözese", "erzbistum", "evangelisch", "katholisch",
+}
+
+EXCLUDED_POD_OR_NONBOOK_MARKERS: tuple[str, ...] = (
+    "grin", "books on demand", "bod", "epubli", "tredition", "sony music", "europa/",
+    "lulu", "createspace", "shaker", "diplomica", "akademikerverlag", "lap lambert",
+    "südwestdeutscher verlag", "anchor academic", "dnb monograph (de)",
+    "deutsche nationalbibliothek", "universitätsbibliothek", "universität", "hochschule",
+    "medizinische", "klinik", "fakultät", "dissertation", "unknown", "nicht ermittelbar",
+)
+
+
+def classify_publisher_camp_clean(pub_str: str) -> str:
+    """
+    Clean 3-way institutional publisher classifier separating verified German book publishers
+    ('Confessional / Theological' vs. 'Secular / Critical / Trade') from print-on-demand
+    platforms (BoD, epubli, tredition), paper mills (GRIN), audio labels (Sony Music),
+    and unmapped DNB / university thesis deposits ('Other / Unmapped / Non-Book').
+    """
+    p = (pub_str or "").lower().strip()
+    if not p:
+        return "Other / Unmapped / Non-Book"
+    for excl in EXCLUDED_POD_OR_NONBOOK_MARKERS:
+        if excl in p:
+            return "Other / Unmapped / Non-Book"
+    for conf in CONFESSIONAL_PUBLISHERS_CORE:
+        if conf in p or ("gütersloh" in p) or ("kösel" in p):
+            return "Confessional / Theological"
+    for sec in SECULAR_PUBLISHERS_CORE:
+        if sec in p:
+            return "Secular / Critical / Trade"
+    return "Other / Unmapped / Non-Book"

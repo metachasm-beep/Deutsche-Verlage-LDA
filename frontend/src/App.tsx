@@ -37,7 +37,7 @@ import {
   Moon,
   Maximize2,
 } from 'lucide-react';
-import { useLDA, type LDAMode, type ProvenanceTier } from './hooks/useLDA';
+import { useLDA, type LDAMode, type ProvenanceTier, type CorpusScope } from './hooks/useLDA';
 import { TrendsGraph, COMPREHENSIVE_FALLBACK_PUBLISHERS } from './components/TrendsGraph';
 import { TopicModelViz, getArchetypeTheme, getTopicDisplayLabel, type Topic, type RepresentativeDoc, type Keyword } from './components/TopicModelViz';
 import { PipelineExplainer } from './components/PipelineExplainer';
@@ -78,6 +78,10 @@ function App() {
     robustnessTelemetry,
     provenanceTier,
     setProvenanceTier,
+    corpusScope,
+    setCorpusScope,
+    tierFixedEffects,
+    setTierFixedEffects,
     provenanceTiersSummary,
     fetchTrends,
     fetchSummary,
@@ -283,8 +287,20 @@ function App() {
 
   const handleProvenanceTierSelect = (nextTier: ProvenanceTier) => {
     setProvenanceTier(nextTier);
-    runLDA(selectedYear, selectedDecade, numTopics, ldaMode, selectedPublishers, undefined, undefined, nextTier);
-    fetchQuantedaStm(nextTier);
+    runLDA(selectedYear, selectedDecade, numTopics, ldaMode, selectedPublishers, undefined, undefined, nextTier, corpusScope);
+    fetchQuantedaStm(nextTier, corpusScope, tierFixedEffects);
+  };
+
+  const handleCorpusScopeSelect = (nextScope: CorpusScope) => {
+    setCorpusScope(nextScope);
+    fetchProvenanceTiers(nextScope);
+    runLDA(selectedYear, selectedDecade, numTopics, ldaMode, selectedPublishers, undefined, undefined, provenanceTier, nextScope);
+    fetchQuantedaStm(provenanceTier, nextScope, tierFixedEffects);
+  };
+
+  const handleTierFixedEffectsToggle = (enabled: boolean) => {
+    setTierFixedEffects(enabled);
+    fetchQuantedaStm(provenanceTier, corpusScope, enabled);
   };
 
   const handleResetTemporal = () => {
@@ -292,9 +308,11 @@ function App() {
     setSelectedDecade(null);
     setSelectedPublishers([]);
     setProvenanceTier('all');
+    setCorpusScope('all_dnb');
     if (!ideologicalFilter) setSelectedTopicIndex(0);
-    runLDA(null, null, numTopics, ldaMode, [], undefined, undefined, 'all');
-    fetchQuantedaStm('all');
+    fetchProvenanceTiers('all_dnb');
+    runLDA(null, null, numTopics, ldaMode, [], undefined, undefined, 'all', 'all_dnb');
+    fetchQuantedaStm('all', 'all_dnb', tierFixedEffects);
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -346,6 +364,7 @@ function App() {
         if (selectedDecade) params.set('decade', String(selectedDecade));
         if (selectedYear) params.set('year', String(selectedYear));
         if (provenanceTier && provenanceTier !== 'all') params.set('provenance_tier', provenanceTier);
+        if (corpusScope) params.set('corpus_scope', corpusScope);
         params.set('limit', String(inspectorLimit));
         const res = await fetch(`/api/marc21-search?${params.toString()}`);
         if (res.ok) {
@@ -374,6 +393,7 @@ function App() {
     selectedDecade,
     selectedYear,
     provenanceTier,
+    corpusScope,
     inspectorLimit,
     inspectorGlobalScope,
   ]);
@@ -500,14 +520,15 @@ function App() {
 
           {/* Right: Active Filter Pill, Theme Toggle, Upload, APA Modal, Scholar Badge & Right Inspector Toggle */}
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
-            {(selectedYear || selectedDecade || selectedPublishers.length > 0 || provenanceTier !== 'all') && (
+            {(selectedYear || selectedDecade || selectedPublishers.length > 0 || provenanceTier !== 'all' || corpusScope !== 'all_dnb') && (
               <button
                 onClick={handleResetTemporal}
-                title="Reset Active Sub-Corpus Filters (Provenance Tier, Timeframe & Publishers)"
+                title="Reset Active Sub-Corpus Filters (Publisher Scope, Provenance Tier, Timeframe & Publishers)"
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-neoliberal/15 border border-neoliberal/40 font-mono text-[10px] text-neoliberal hover:bg-neoliberal/25 transition-colors cursor-pointer"
               >
                 <span>
                   {[
+                    corpusScope === 'core_publishers' ? 'Core Book Publishers' : null,
                     provenanceTier !== 'all'
                       ? provenanceTier === 'tier1'
                         ? 'Tier 1: Full Books'
@@ -1086,17 +1107,17 @@ function App() {
                   </button>
                 </div>
 
-                {/* 2A. 4 Verified Archival Provenance Tier Filter */}
+                {/* 2A. 4 Verified Archival Provenance Tier & Bias-Control Scope Filter */}
                 <div className="bg-obsidian-950/80 border border-emerald-500/20 rounded-xl p-3 space-y-2">
                   <div className="flex items-center justify-between gap-1">
                     <InfoTooltip
-                      title="4 Verified Archival Provenance Tiers"
-                      content="Isolate results strictly by textual depth: Tier 1 Complete Full-Text Books (27,354 works), Tier 2 Digitized TOCs (162,963 works), Tier 3 Substantive Blurbs >=100w (332,417 works), or Tier 4 MARC21 Bibliographic Metadata (9.53M works). Updates LDA, Keyness G², STM, and MARC21 Inspector together."
+                      title="4 Provenance Tiers + Bias-Controlled Core Book Publishers"
+                      content="Isolate results strictly by textual depth (Tier 1 Full Books → Tier 4 MARC21) and toggle 'Core Book Publishers' to exclude print-on-demand (BoD, epubli, tredition), GRIN student papers, audio labels, and unmapped university deposits."
                       showIcon
                     >
                       <span className="font-mono text-[10px] uppercase tracking-widest text-emerald-300 flex items-center gap-1.5 font-bold">
                         <Layers className="w-3 h-3 text-emerald-400" />
-                        Archival Provenance Tier
+                        Provenance Tier &amp; Scope
                       </span>
                     </InfoTooltip>
                     {provenanceTier !== 'all' && (
@@ -1109,14 +1130,69 @@ function App() {
                     )}
                   </div>
 
+                  {/* Publisher Bias-Control Scope Toggle */}
+                  <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-obsidian-900 border border-white/10 font-mono text-[9px]">
+                    <button
+                      type="button"
+                      onClick={() => handleCorpusScopeSelect('core_publishers')}
+                      disabled={isTraining}
+                      className={clsx(
+                        'py-1 px-1.5 rounded text-center transition-all cursor-pointer truncate',
+                        corpusScope === 'core_publishers'
+                          ? 'bg-emerald-500 text-obsidian-950 font-bold'
+                          : 'text-parchment-300 hover:text-parchment-100'
+                      )}
+                    >
+                      Core Publishers
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCorpusScopeSelect('all_dnb')}
+                      disabled={isTraining}
+                      className={clsx(
+                        'py-1 px-1.5 rounded text-center transition-all cursor-pointer truncate',
+                        corpusScope === 'all_dnb'
+                          ? 'bg-traditional text-obsidian-950 font-bold'
+                          : 'text-parchment-300 hover:text-parchment-100'
+                      )}
+                    >
+                      All DNB (10.6M)
+                    </button>
+                  </div>
+
                   <div className="space-y-1">
                     {(
                       [
-                        { id: 'all', label: 'All 4 Tiers (Unified)', stat: '10.61M', color: 'traditional' },
-                        { id: 'tier1', label: 'Tier 1 · Full-Text Books', stat: '27.4k · 59.7%w', color: 'emerald' },
-                        { id: 'tier2', label: 'Tier 2 · Digitized TOCs', stat: '163k · 7.4%w', color: 'traditional' },
-                        { id: 'tier3', label: 'Tier 3 · Blurbs (≥100w)', stat: '332k · 7.0%w', color: 'neoliberal' },
-                        { id: 'tier4', label: 'Tier 4 · MARC21 (<100w)', stat: '9.53M · 25.9%w', color: 'critical' },
+                        {
+                          id: 'all',
+                          label: 'All 4 Tiers (Unified)',
+                          stat: corpusScope === 'core_publishers' ? '1.43M' : '10.61M',
+                          color: 'traditional',
+                        },
+                        {
+                          id: 'tier1',
+                          label: 'Tier 1 · Full-Text Books',
+                          stat: corpusScope === 'core_publishers' ? '11.3k · 344Mw' : '27.4k · 59.7%w',
+                          color: 'emerald',
+                        },
+                        {
+                          id: 'tier2',
+                          label: 'Tier 2 · Digitized TOCs',
+                          stat: corpusScope === 'core_publishers' ? '83.4k · 40Mw' : '163k · 7.4%w',
+                          color: 'traditional',
+                        },
+                        {
+                          id: 'tier3',
+                          label: 'Tier 3 · Blurbs (≥100w)',
+                          stat: corpusScope === 'core_publishers' ? '82.9k · 14Mw' : '332k · 7.0%w',
+                          color: 'neoliberal',
+                        },
+                        {
+                          id: 'tier4',
+                          label: 'Tier 4 · MARC21 (<100w)',
+                          stat: corpusScope === 'core_publishers' ? '908k · 27Mw' : '9.53M · 25.9%w',
+                          color: 'critical',
+                        },
                       ] as { id: ProvenanceTier; label: string; stat: string; color: string }[]
                     ).map((tItem) => {
                       const isTierActive = provenanceTier === tItem.id;
@@ -2366,6 +2442,8 @@ function App() {
               <ProvenanceTierExplorer
                 activeTier={provenanceTier}
                 onSelectTier={handleProvenanceTierSelect}
+                corpusScope={corpusScope}
+                onSelectCorpusScope={handleCorpusScopeSelect}
                 tiersReport={provenanceTiersSummary}
                 isLoading={isTraining}
               />
@@ -2460,6 +2538,10 @@ function App() {
                 quantedaStm={quantedaStm}
                 activeTier={provenanceTier}
                 onSelectTier={handleProvenanceTierSelect}
+                corpusScope={corpusScope}
+                onSelectCorpusScope={handleCorpusScopeSelect}
+                tierFixedEffects={tierFixedEffects}
+                onToggleTierFixedEffects={handleTierFixedEffectsToggle}
               />
 
               {/* Full End-to-End Pipeline & Methodology Explainer Section */}
@@ -2533,6 +2615,10 @@ function App() {
               quantedaStm={quantedaStm}
               activeTier={provenanceTier}
               onSelectTier={handleProvenanceTierSelect}
+              corpusScope={corpusScope}
+              onSelectCorpusScope={handleCorpusScopeSelect}
+              tierFixedEffects={tierFixedEffects}
+              onToggleTierFixedEffects={handleTierFixedEffectsToggle}
             />
           )}
 

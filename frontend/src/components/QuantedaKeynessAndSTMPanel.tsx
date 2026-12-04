@@ -7,6 +7,8 @@ import {
   Filter,
   Sparkles,
   CheckCircle2,
+  ShieldCheck,
+  SlidersHorizontal,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { InfoTooltip } from './InfoTooltip';
@@ -15,12 +17,18 @@ import type {
   KeynessTermRow,
   STMCovariateRow,
   ProvenanceTier,
+  CorpusScope,
+  TierFixedEffectCoef,
 } from '../hooks/useLDA';
 
 interface QuantedaKeynessAndSTMPanelProps {
   quantedaStm: QuantedaSTMReport | null;
   activeTier?: ProvenanceTier;
   onSelectTier?: (tier: ProvenanceTier) => void;
+  corpusScope?: CorpusScope;
+  onSelectCorpusScope?: (scope: CorpusScope) => void;
+  tierFixedEffects?: boolean;
+  onToggleTierFixedEffects?: (enabled: boolean) => void;
 }
 
 const BOILERPLATE_ARTIFACT_TOKENS = new Set([
@@ -34,6 +42,26 @@ const BOILERPLATE_ARTIFACT_TOKENS = new Set([
   'pdf',
   'doi',
   'jes',
+  'ocr',
+  'iqwig',
+  'dossierbewertung',
+  'produktrabattgruppe',
+  'rabattgruppe',
+  'universitätsbibliothek',
+  'suco',
+  'prep',
+  'rel',
+  'juv',
+  'cora',
+  'sci',
+  'std',
+  'version',
+  'tabelle',
+  'taxonomy',
+  'classification',
+  'collection',
+  'isbn',
+  'issn',
 ]);
 
 function parseTopicLabel(raw: string): {
@@ -92,10 +120,27 @@ function formatPValue(p: number): string {
   return `p = ${p.toFixed(4)}`;
 }
 
+function formatStars(p: number): string {
+  if (p < 0.001) return '***';
+  if (p < 0.01) return '**';
+  if (p < 0.05) return '*';
+  return '';
+}
+
+function formatCompactCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1e6).toFixed(2)}M`;
+  if (n >= 1_000) return `${(n / 1e3).toFixed(1)}k`;
+  return n.toLocaleString();
+}
+
 export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProps> = ({
   quantedaStm,
   activeTier = 'all',
   onSelectTier,
+  corpusScope = 'all_dnb',
+  onSelectCorpusScope,
+  tierFixedEffects = true,
+  onToggleTierFixedEffects,
 }) => {
   const [contrastMode, setContrastMode] = useState<'camp' | 'diachronic'>('camp');
   const [scaleMode, setScaleMode] = useState<'g2_log' | 'log_odds'>('g2_log');
@@ -204,18 +249,24 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
     );
   }
 
-  const totalDocs = quantedaStm.total_documents || 10612079;
-  const secDocs = quantedaStm.secular_documents || 6456388;
-  const confDocs = quantedaStm.confessional_documents || 4155691;
-  const secShare = ((secDocs / Math.max(1, totalDocs)) * 100).toFixed(2);
-  const confShare = ((confDocs / Math.max(1, totalDocs)) * 100).toFixed(2);
+  const totalDocs = quantedaStm.total_documents || 0;
+  const secDocs = quantedaStm.secular_documents || 0;
+  const confDocs = quantedaStm.confessional_documents || 0;
+  const denomCamp = Math.max(1, secDocs + confDocs);
+  const secShare = ((secDocs / denomCamp) * 100).toFixed(2);
+  const confShare = ((confDocs / denomCamp) * 100).toFixed(2);
+  const hasTierFE = Boolean(
+    activeTier === 'all' &&
+      quantedaStm.tier_fixed_effects_active &&
+      sortedStmRows.some((r) => Boolean(r.tier_fixed_effects))
+  );
 
   const isCampMode = contrastMode === 'camp';
   const leftLabel = isCampMode
-    ? `Confessional / Theological Reference (-G², n = ${(confDocs / 1e6).toFixed(2)}M)`
+    ? `Confessional / Theological Reference (-G², n = ${formatCompactCount(confDocs)})`
     : 'Pre-2000 Print Reference (-G², 1970–1999)';
   const rightLabel = isCampMode
-    ? `Secular / Critical / Trade Target (+G², n = ${(secDocs / 1e6).toFixed(2)}M)`
+    ? `Secular / Critical / Trade Target (+G², n = ${formatCompactCount(secDocs)})`
     : 'Post-2000 Emergent Print Target (+G², 2000–2025)';
 
   return (
@@ -231,42 +282,82 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
             <span className="px-2 py-0.5 rounded bg-traditional/15 border border-traditional/30 font-mono text-[10px] text-traditional">
               D = {totalDocs.toLocaleString()} Passages · {secShare}% Secular vs. {confShare}% Confessional
             </span>
+            {corpusScope === 'core_publishers' && (
+              <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 font-mono text-[10px] text-emerald-300 font-bold inline-flex items-center gap-1">
+                <ShieldCheck className="w-3 h-3" />
+                Core Book Publishers (POD / GRIN / Unmapped Excluded)
+              </span>
+            )}
           </div>
           <h2 className="font-serif text-xl sm:text-2xl font-bold text-parchment-50 flex items-center gap-2 flex-wrap">
             <span>Dunning&apos;s Log-Likelihood Keyness (G²) Butterfly &amp; 12-Topic STM Regression Table</span>
             <InfoTooltip
               title="What are Keyness (G²) and STM?"
-              content="Keyness (G²) compares two groups of books like a tug-of-war to spot the single most distinctive words of each camp. STM (Structural Topic Model) runs regressions to prove whether publisher type or the 55-year timeline statistically drives each topic."
+              content="Keyness (G²) compares two groups of books like a tug-of-war to spot the single most distinctive words of each camp. STM (Structural Topic Model) runs regressions to prove whether publisher type or the 55-year timeline statistically drives each topic — optionally controlling for Archival Tier Fixed Effects (γ₁, γ₂, γ₃)."
             />
           </h2>
-          {onSelectTier && (
-            <div className="flex flex-wrap items-center gap-1 mt-2 font-mono text-[10px]">
-              <span className="text-parchment-300 mr-1 uppercase tracking-wider text-[9px]">
-                Provenance Stratum:
-              </span>
-              {(
-                [
-                  { id: 'all', label: 'All Tiers (10.61M)' },
-                  { id: 'tier1', label: 'Tier 1 · Full Books' },
-                  { id: 'tier2', label: 'Tier 2 · TOCs' },
-                  { id: 'tier3', label: 'Tier 3 · Blurbs' },
-                  { id: 'tier4', label: 'Tier 4 · MARC21' },
-                ] as { id: ProvenanceTier; label: string }[]
-              ).map((tOpt) => (
-                <button
-                  key={tOpt.id}
-                  type="button"
-                  onClick={() => onSelectTier(tOpt.id)}
-                  className={clsx(
-                    'px-2 py-0.5 rounded border transition-colors cursor-pointer',
-                    activeTier === tOpt.id
-                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold'
-                      : 'bg-obsidian-950 border-white/10 text-parchment-300 hover:border-white/25 hover:text-parchment-100'
-                  )}
-                >
-                  {tOpt.label}
-                </button>
-              ))}
+          {(onSelectTier || onSelectCorpusScope) && (
+            <div className="flex flex-wrap items-center gap-2 mt-2 font-mono text-[10px]">
+              {onSelectCorpusScope && (
+                <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-obsidian-950 border border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => onSelectCorpusScope('core_publishers')}
+                    className={clsx(
+                      'px-2 py-0.5 rounded transition-colors cursor-pointer inline-flex items-center gap-1',
+                      corpusScope === 'core_publishers'
+                        ? 'bg-emerald-500 text-obsidian-950 font-bold'
+                        : 'text-parchment-300 hover:text-parchment-100'
+                    )}
+                  >
+                    <ShieldCheck className="w-3 h-3" />
+                    <span>Core Book Publishers</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectCorpusScope('all_dnb')}
+                    className={clsx(
+                      'px-2 py-0.5 rounded transition-colors cursor-pointer',
+                      corpusScope === 'all_dnb'
+                        ? 'bg-traditional text-obsidian-950 font-bold'
+                        : 'text-parchment-300 hover:text-parchment-100'
+                    )}
+                  >
+                    All DNB
+                  </button>
+                </div>
+              )}
+
+              {onSelectTier && (
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-parchment-300 mr-0.5 uppercase tracking-wider text-[9px]">
+                    Stratum:
+                  </span>
+                  {(
+                    [
+                      { id: 'all', label: 'All Tiers' },
+                      { id: 'tier1', label: 'Tier 1 · Full Books' },
+                      { id: 'tier2', label: 'Tier 2 · TOCs' },
+                      { id: 'tier3', label: 'Tier 3 · Blurbs' },
+                      { id: 'tier4', label: 'Tier 4 · MARC21' },
+                    ] as { id: ProvenanceTier; label: string }[]
+                  ).map((tOpt) => (
+                    <button
+                      key={tOpt.id}
+                      type="button"
+                      onClick={() => onSelectTier(tOpt.id)}
+                      className={clsx(
+                        'px-2 py-0.5 rounded border transition-colors cursor-pointer',
+                        activeTier === tOpt.id
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold'
+                          : 'bg-obsidian-950 border-white/10 text-parchment-300 hover:border-white/25 hover:text-parchment-100'
+                      )}
+                    >
+                      {tOpt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -610,47 +701,81 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
       <div className="bg-obsidian-950/90 border border-white/[0.08] rounded-xl p-4 space-y-3.5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 mb-0.5">
+            <div className="flex flex-wrap items-center gap-2 mb-0.5">
               <Table2 className="w-3.5 h-3.5 text-neoliberal" />
               <span className="font-mono text-[10px] uppercase tracking-widest text-neoliberal font-bold">
-                Structural Topic Model Covariate Regressions · stm::estimateEffect(1:12 ~ IsSecular + TimeNorm)
+                {hasTierFE
+                  ? 'Structural Topic Model Covariate Regressions · stm::estimateEffect(1:12 ~ IsSecular + TimeNorm + TierFE)'
+                  : 'Structural Topic Model Covariate Regressions · stm::estimateEffect(1:12 ~ IsSecular + TimeNorm)'}
               </span>
+              {hasTierFE && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 font-mono text-[9px] text-emerald-300 font-bold">
+                  TIER FIXED EFFECTS γ₁, γ₂, γ₃ ACTIVE
+                </span>
+              )}
             </div>
             <h3 className="font-serif text-base sm:text-lg font-bold text-parchment-50">
-              12-Topic Partial Effects: Publisher Ownership (β₁) &amp; 55-Year Diachronic Shift (β₂)
+              12-Topic Partial Effects: Publisher Ownership (β₁), 55-Year Shift (β₂){hasTierFE ? ' & Archival Tier Controls (γ₁–γ₃)' : ''}
             </h3>
             <p className="text-[11px] text-parchment-300 mt-0.5">
-              OLS regression across all <strong className="text-parchment-100">D = {totalDocs.toLocaleString()}</strong> passages:{' '}
+              OLS regression across <strong className="text-parchment-100">D = {totalDocs.toLocaleString()}</strong> passages:{' '}
               <code className="text-emerald-300">
-                θ_(d,k) = β₀ + β₁·IsSecular_d + β₂·((Year_d − 1970)/55) + ε_(d,k)
+                {hasTierFE
+                  ? 'θ_(d,k) = β₀ + β₁·IsSecular_d + β₂·((Year_d − 1970)/55) + γ₁·Tier1 + γ₂·Tier2 + γ₃·Tier3 + ε_(d,k)'
+                  : 'θ_(d,k) = β₀ + β₁·IsSecular_d + β₂·((Year_d − 1970)/55) + ε_(d,k)'}
               </code>{' '}
-              — isolating pure institutional ownership effects net of year and pure 1970→2025 shifts net of ownership.
+              {hasTierFE
+                ? '— absorbs digitization & text-length differences (Tier 4 MARC21 = reference) so β₁ & β₂ remain strictly unbiased.'
+                : '— isolating pure institutional ownership effects net of year and pure 1970→2025 shifts net of ownership.'}
             </p>
           </div>
 
-          {/* Sort Controls */}
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-obsidian-900 border border-white/10 font-mono text-[10px]">
-            <ArrowUpDown className="w-3 h-3 text-parchment-300 ml-1 mr-0.5" />
-            {(
-              [
-                { id: 'topic_id', label: 'Topic 1–12' },
-                { id: 'secular_effect', label: 'Sort by β₁ Ownership' },
-                { id: 'diachronic_shift', label: 'Sort by β₂ 55-Yr Shift' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                onClick={() => setStmSortBy(opt.id)}
-                className={clsx(
-                  'px-2 py-1 rounded transition-colors cursor-pointer',
-                  stmSortBy === opt.id
-                    ? 'bg-neoliberal text-obsidian-950 font-bold'
-                    : 'text-parchment-300 hover:text-parchment-100'
-                )}
+          {/* Sort Controls + Tier Fixed Effects Toggle */}
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+            {activeTier === 'all' && onToggleTierFixedEffects && (
+              <InfoTooltip
+                title="Tier Fixed Effects Bias Control (γ₁, γ₂, γ₃)"
+                content="Adds 3 control variables for Tier 1 (Full Books), Tier 2 (TOCs), and Tier 3 (Blurbs) relative to Tier 4 (MARC21). Proves whether publisher ownership (β₁) and the 1970→2025 trend (β₂) still hold after stripping out digitization & length bias."
               >
-                {opt.label}
-              </button>
-            ))}
+                <button
+                  type="button"
+                  onClick={() => onToggleTierFixedEffects(!tierFixedEffects)}
+                  className={clsx(
+                    'px-2.5 py-1.5 rounded-lg border inline-flex items-center gap-1.5 transition-all cursor-pointer',
+                    tierFixedEffects
+                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold'
+                      : 'bg-obsidian-900 border-white/15 text-parchment-300 hover:border-white/30 hover:text-parchment-100'
+                  )}
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  <span>Tier FE (γ₁–γ₃): {tierFixedEffects ? 'ON' : 'OFF'}</span>
+                </button>
+              </InfoTooltip>
+            )}
+
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-obsidian-900 border border-white/10">
+              <ArrowUpDown className="w-3 h-3 text-parchment-300 ml-1 mr-0.5" />
+              {(
+                [
+                  { id: 'topic_id', label: 'Topic 1–12' },
+                  { id: 'secular_effect', label: 'Sort by β₁' },
+                  { id: 'diachronic_shift', label: 'Sort by β₂' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  onClick={() => setStmSortBy(opt.id)}
+                  className={clsx(
+                    'px-2 py-1 rounded transition-colors cursor-pointer',
+                    stmSortBy === opt.id
+                      ? 'bg-neoliberal text-obsidian-950 font-bold'
+                      : 'text-parchment-300 hover:text-parchment-100'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -664,28 +789,28 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
                 <th className="py-2.5 px-3 text-right">
                   <InfoTooltip
                     title="Ownership Effect (β₁)"
-                    content="Holding publication year constant: negative (gold) means Confessional publishers cover this topic more; positive (red) means Secular/Trade publishers cover it more."
+                    content="Holding publication year (and Tier FE when ON) constant: negative (gold) means Confessional publishers cover this topic more; positive (red) means Secular/Trade publishers cover it more."
                     showIcon
                   >
-                    <span>Ownership Effect β₁ (Sec. vs. Conf.)</span>
+                    <span>Ownership β₁</span>
                   </InfoTooltip>
                 </th>
                 <th className="py-2.5 px-3 text-right">
                   <InfoTooltip
                     title="95% Confidence Interval & t-Statistic"
-                    content="Range of plausible values for β₁ and how many standard errors it lies from zero. Stars (***) mean p < 0.001 (virtually zero chance of coincidence)."
+                    content="Range of plausible values for β₁ and how many standard errors it lies from zero. Stars (***) mean p < 0.001."
                     showIcon
                   >
-                    <span>β₁ 95% CI &amp; t-Stat</span>
+                    <span>β₁ CI &amp; t</span>
                   </InfoTooltip>
                 </th>
                 <th className="py-2.5 px-3 text-right">
                   <InfoTooltip
                     title="55-Year Diachronic Shift (β₂)"
-                    content="Holding publisher type constant: positive (teal) means the topic grew from 1970 to 2025; negative (gold) means it declined over the 55-year period."
+                    content="Holding publisher type (and Tier FE when ON) constant: positive (teal) means the topic grew from 1970 to 2025; negative (gold) means it declined."
                     showIcon
                   >
-                    <span>55-Yr Shift β₂ (1970→2025)</span>
+                    <span>55-Yr β₂</span>
                   </InfoTooltip>
                 </th>
                 <th className="py-2.5 px-3 text-right">
@@ -694,9 +819,40 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
                     content="95% confidence interval and t-statistic testing whether the 1970→2025 historical shift is statistically real."
                     showIcon
                   >
-                    <span>β₂ 95% CI &amp; t-Stat</span>
+                    <span>β₂ CI &amp; t</span>
                   </InfoTooltip>
                 </th>
+                {hasTierFE && (
+                  <>
+                    <th className="py-2.5 px-2.5 text-right text-emerald-300">
+                      <InfoTooltip
+                        title="Tier 1 Fixed Effect (γ₁ · Full Books vs. Tier 4 MARC21)"
+                        content="How much higher (+) or lower (-) this topic appears inside Tier 1 Complete Full-Text Books compared to Tier 4 MARC21 metadata, holding publisher ownership and year constant."
+                        showIcon
+                      >
+                        <span>γ₁ Full Books</span>
+                      </InfoTooltip>
+                    </th>
+                    <th className="py-2.5 px-2.5 text-right text-traditional">
+                      <InfoTooltip
+                        title="Tier 2 Fixed Effect (γ₂ · Digitized TOCs vs. Tier 4 MARC21)"
+                        content="How much higher (+) or lower (-) this topic appears inside Tier 2 Digitized Tables of Contents compared to Tier 4 MARC21 metadata, holding ownership and year constant."
+                        showIcon
+                      >
+                        <span>γ₂ TOCs</span>
+                      </InfoTooltip>
+                    </th>
+                    <th className="py-2.5 px-2.5 text-right text-neoliberal">
+                      <InfoTooltip
+                        title="Tier 3 Fixed Effect (γ₃ · Blurbs ≥100w vs. Tier 4 MARC21)"
+                        content="How much higher (+) or lower (-) this topic appears inside Tier 3 Publisher Blurbs (≥100 words) compared to Tier 4 MARC21 metadata, holding ownership and year constant."
+                        showIcon
+                      >
+                        <span>γ₃ Blurbs</span>
+                      </InfoTooltip>
+                    </th>
+                  </>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.05] text-xs">
@@ -712,6 +868,22 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
                   100,
                   (Math.abs(row.diachronic_1970_2025_shift_pct) / maxAbsTimeBeta) * 100
                 );
+
+                const renderFeCell = (coef?: TierFixedEffectCoef) => {
+                  if (!coef) return <td className="py-2.5 px-2.5 text-right font-mono text-[10px] text-parchment-400">—</td>;
+                  const pos = coef.effect_pct >= 0;
+                  return (
+                    <td className="py-2.5 px-2.5 text-right font-mono text-[10px] tabular-nums whitespace-nowrap">
+                      <div className={clsx('font-bold', pos ? 'text-emerald-300' : 'text-amber-300')}>
+                        {pos ? `+${coef.effect_pct.toFixed(2)}%` : `${coef.effect_pct.toFixed(2)}%`}
+                        <span className="text-[9px] ml-0.5">{formatStars(coef.p_value)}</span>
+                      </div>
+                      <div className="text-[9px] text-parchment-300">
+                        t = {coef.t_stat >= 0 ? `+${coef.t_stat.toFixed(1)}` : coef.t_stat.toFixed(1)}
+                      </div>
+                    </td>
+                  );
+                };
 
                 return (
                   <tr
@@ -745,7 +917,7 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
                     {/* β₁ Ownership Effect + Diverging Micro-Bar */}
                     <td className="py-2.5 px-3 text-right">
                       <div className="flex items-center justify-end gap-2">
-                        <div className="w-20 h-2.5 rounded bg-obsidian-900 border border-white/[0.06] flex items-center overflow-hidden shrink-0">
+                        <div className="w-16 h-2.5 rounded bg-obsidian-900 border border-white/[0.06] flex items-center overflow-hidden shrink-0">
                           <div className="w-1/2 h-full flex justify-end border-r border-white/25">
                             {!secPos && (
                               <div
@@ -790,7 +962,7 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
                     {/* β₂ 55-Year Diachronic Shift + Diverging Micro-Bar */}
                     <td className="py-2.5 px-3 text-right">
                       <div className="flex items-center justify-end gap-2">
-                        <div className="w-20 h-2.5 rounded bg-obsidian-900 border border-white/[0.06] flex items-center overflow-hidden shrink-0">
+                        <div className="w-16 h-2.5 rounded bg-obsidian-900 border border-white/[0.06] flex items-center overflow-hidden shrink-0">
                           <div className="w-1/2 h-full flex justify-end border-r border-white/25">
                             {!timePos && (
                               <div
@@ -831,6 +1003,15 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
                         <span className="text-emerald-300">({formatPValue(row.diachronic_p_value)})</span>
                       </div>
                     </td>
+
+                    {/* Optional Tier Fixed Effects Columns (γ₁, γ₂, γ₃ vs. Tier 4 MARC21 baseline) */}
+                    {hasTierFE && (
+                      <>
+                        {renderFeCell(row.tier_fixed_effects?.tier1_fe)}
+                        {renderFeCell(row.tier_fixed_effects?.tier2_fe)}
+                        {renderFeCell(row.tier_fixed_effects?.tier3_fe)}
+                      </>
+                    )}
                   </tr>
                 );
               })}
