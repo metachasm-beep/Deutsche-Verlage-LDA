@@ -24,6 +24,7 @@ export interface PublisherArchetypeRow {
 }
 
 export type LDAMode = 'unseeded' | 'unsupervised' | 'seeded' | 'supervised';
+export type ProvenanceTier = 'all' | 'tier1' | 'tier2' | 'tier3' | 'tier4';
 
 export interface ModeComparisonRow {
   mode: LDAMode;
@@ -134,13 +135,27 @@ export const useLDA = () => {
   const [conceptualDrift, setConceptualDrift] = useState<any>(null);
   const [quantedaStm, setQuantedaStm] = useState<QuantedaSTMReport | null>(null);
   const [robustnessTelemetry, setRobustnessTelemetry] = useState<any>(null);
+  const [provenanceTier, setProvenanceTier] = useState<ProvenanceTier>('all');
+  const [provenanceTiersSummary, setProvenanceTiersSummary] = useState<any>(null);
   const [activeFilters, setActiveFilters] = useState<{
     year: number | null;
     decade: number | null;
     publishers: string[];
     seed_boost?: number;
     base_eta?: number;
-  }>({ year: null, decade: null, publishers: [], seed_boost: 15.0, base_eta: 0.05 });
+    provenance_tier?: ProvenanceTier;
+  }>({ year: null, decade: null, publishers: [], seed_boost: 15.0, base_eta: 0.05, provenance_tier: 'all' });
+
+  const fetchProvenanceTiers = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/provenance-tiers`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setProvenanceTiersSummary(data);
+    } catch (e) {
+      console.error("Failed to fetch provenance tiers report", e);
+    }
+  };
 
   const fetchConceptualDrift = async () => {
     try {
@@ -152,9 +167,11 @@ export const useLDA = () => {
     }
   };
 
-  const fetchQuantedaStm = async () => {
+  const fetchQuantedaStm = async (tierOverride?: ProvenanceTier) => {
     try {
-      const res = await fetch(`${API_BASE}/api/quanteda-stm`);
+      const targetTier = tierOverride ?? provenanceTier;
+      const tierParam = targetTier && targetTier !== 'all' ? `?provenance_tier=${encodeURIComponent(targetTier)}` : '';
+      const res = await fetch(`${API_BASE}/api/quanteda-stm${tierParam}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: QuantedaSTMReport = await res.json();
       setQuantedaStm(data);
@@ -189,7 +206,8 @@ export const useLDA = () => {
     decadeOverride?: number | null,
     pubsOverride?: string[],
     seedBoostOverride?: number,
-    baseEtaOverride?: number
+    baseEtaOverride?: number,
+    tierOverride?: ProvenanceTier
   ) => {
     try {
       const targetMode = modeOverride ?? ldaMode;
@@ -199,6 +217,7 @@ export const useLDA = () => {
       const targetPubs = pubsOverride !== undefined ? pubsOverride : activeFilters.publishers;
       const targetSeedBoost = seedBoostOverride ?? activeFilters.seed_boost ?? 15.0;
       const targetBaseEta = baseEtaOverride ?? activeFilters.base_eta ?? 0.05;
+      const targetTier = tierOverride ?? provenanceTier;
 
       const data = await ldaClientAdapter.queryTopics({
         ldaMode: targetMode,
@@ -208,6 +227,7 @@ export const useLDA = () => {
         publishers: targetPubs,
         seedBoost: targetSeedBoost,
         baseEta: targetBaseEta,
+        provenanceTier: targetTier,
       });
       setTopics(data.topics || []);
       if (data.lda_mode) setLdaMode(data.lda_mode as LDAMode);
@@ -217,6 +237,7 @@ export const useLDA = () => {
       if (data.num_topics) setNumTopics(data.num_topics);
       if (data.corpus_documents) setCorpusDocuments(data.corpus_documents);
       if (data.vocab_size) setVocabSize(data.vocab_size);
+      if (data.active_provenance_tier) setProvenanceTier(data.active_provenance_tier as ProvenanceTier);
       setCoherenceScore(data.coherence_score ?? 0);
       setCvCoherence(data.cv_coherence ?? null);
       setPublisherArchetypes(data.publisher_archetypes || []);
@@ -224,7 +245,9 @@ export const useLDA = () => {
       setRepresentativeDocs(data.representative_docs || {});
       if (data.seed_lexicons) setSeedLexicons(data.seed_lexicons);
       if (data.religious_boost_words) setReligiousBoostWords(data.religious_boost_words);
-      if (data.active_filters) setActiveFilters(data.active_filters);
+      if (data.active_filters) {
+        setActiveFilters({ ...data.active_filters, provenance_tier: targetTier });
+      }
       if (data.robustness_telemetry) setRobustnessTelemetry(data.robustness_telemetry);
     } catch (e) {
       console.error("Failed to fetch topics", e);
@@ -247,7 +270,8 @@ export const useLDA = () => {
     modeOverride?: LDAMode,
     publishersOverride?: string[],
     seedBoostOverride?: number,
-    baseEtaOverride?: number
+    baseEtaOverride?: number,
+    tierOverride?: ProvenanceTier
   ) => {
     const showSpinner = topics.length === 0;
     if (showSpinner) setIsTraining(true);
@@ -257,8 +281,10 @@ export const useLDA = () => {
       const activePubs = publishersOverride ?? activeFilters.publishers;
       const activeSeedBoost = seedBoostOverride ?? activeFilters.seed_boost ?? 15.0;
       const activeBaseEta = baseEtaOverride ?? activeFilters.base_eta ?? 0.05;
+      const activeTier = tierOverride ?? provenanceTier;
       if (kOverride) setNumTopics(kOverride);
       if (modeOverride) setLdaMode(modeOverride);
+      if (tierOverride) setProvenanceTier(tierOverride);
 
       // Stateless single-roundtrip lookup of pre-computed posterior slice (Zero live training)
       await fetchTopics(
@@ -268,7 +294,8 @@ export const useLDA = () => {
         decade ?? null,
         activePubs,
         activeSeedBoost,
-        activeBaseEta
+        activeBaseEta,
+        activeTier
       );
     } catch (e) {
       console.error("LDA slice query failed", e);
@@ -470,6 +497,9 @@ export const useLDA = () => {
     conceptualDrift,
     quantedaStm,
     robustnessTelemetry,
+    provenanceTier,
+    setProvenanceTier,
+    provenanceTiersSummary,
     activeFilters,
     fetchTrends,
     fetchSummary,
@@ -477,6 +507,7 @@ export const useLDA = () => {
     fetchCoherenceGrid,
     fetchConceptualDrift,
     fetchQuantedaStm,
+    fetchProvenanceTiers,
     runLDA,
     updateCustomSeeds,
     resetCustomSeeds,

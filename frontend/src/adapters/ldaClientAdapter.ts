@@ -1,4 +1,4 @@
-import type { LDAMode } from '../hooks/useLDA';
+import type { LDAMode, ProvenanceTier } from '../hooks/useLDA';
 
 const API_BASE = '';
 
@@ -10,6 +10,7 @@ export interface PosteriorSliceParams {
   publishers?: string[];
   seedBoost?: number;
   baseEta?: number;
+  provenanceTier?: ProvenanceTier;
 }
 
 export interface Marc21SearchParams {
@@ -53,6 +54,9 @@ export class HttpLDAClientAdapter implements LDAClientPort {
     params.append('publishers', (slice.publishers || []).join(','));
     params.append('seed_boost', (slice.seedBoost ?? 15.0).toString());
     params.append('base_eta', (slice.baseEta ?? 0.05).toString());
+    if (slice.provenanceTier && slice.provenanceTier !== 'all') {
+      params.append('provenance_tier', slice.provenanceTier);
+    }
 
     const res = await fetch(`${API_BASE}/api/topics?${params.toString()}`);
     if (!res.ok) {

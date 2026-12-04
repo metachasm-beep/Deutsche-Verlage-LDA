@@ -37,7 +37,7 @@ import {
   Moon,
   Maximize2,
 } from 'lucide-react';
-import { useLDA, type LDAMode } from './hooks/useLDA';
+import { useLDA, type LDAMode, type ProvenanceTier } from './hooks/useLDA';
 import { TrendsGraph, COMPREHENSIVE_FALLBACK_PUBLISHERS } from './components/TrendsGraph';
 import { TopicModelViz, getArchetypeTheme, getTopicDisplayLabel, type Topic, type RepresentativeDoc, type Keyword } from './components/TopicModelViz';
 import { PipelineExplainer } from './components/PipelineExplainer';
@@ -47,6 +47,7 @@ import { HypothesisAndExportWorkbench } from './components/HypothesisAndExportWo
 import { ImprintAndCoherenceMatrixPanel } from './components/ImprintAndCoherenceMatrixPanel';
 import { InfoTooltip } from './components/InfoTooltip';
 import { Marc21FullTextModal } from './components/Marc21FullTextModal';
+import { ProvenanceTierExplorer } from './components/ProvenanceTierExplorer';
 import clsx from 'clsx';
 
 function App() {
@@ -75,12 +76,16 @@ function App() {
     conceptualDrift,
     quantedaStm,
     robustnessTelemetry,
+    provenanceTier,
+    setProvenanceTier,
+    provenanceTiersSummary,
     fetchTrends,
     fetchSummary,
     fetchTopics,
     fetchCoherenceGrid,
     fetchConceptualDrift,
     fetchQuantedaStm,
+    fetchProvenanceTiers,
     runLDA,
     updateCustomSeeds,
     resetCustomSeeds,
@@ -97,6 +102,7 @@ function App() {
     fetchTopics();
     fetchConceptualDrift();
     fetchQuantedaStm();
+    fetchProvenanceTiers();
   }, []);
 
   // 3-Pane Split-View IDE State & Theme Mode ('dark' Obsidian vs. 'light' Parchment Folio)
@@ -275,12 +281,20 @@ function App() {
     runLDA(selectedYear, selectedDecade, numTopics, ldaMode, []);
   };
 
+  const handleProvenanceTierSelect = (nextTier: ProvenanceTier) => {
+    setProvenanceTier(nextTier);
+    runLDA(selectedYear, selectedDecade, numTopics, ldaMode, selectedPublishers, undefined, undefined, nextTier);
+    fetchQuantedaStm(nextTier);
+  };
+
   const handleResetTemporal = () => {
     setSelectedYear(null);
     setSelectedDecade(null);
     setSelectedPublishers([]);
+    setProvenanceTier('all');
     if (!ideologicalFilter) setSelectedTopicIndex(0);
-    runLDA(null, null, numTopics, ldaMode, []);
+    runLDA(null, null, numTopics, ldaMode, [], undefined, undefined, 'all');
+    fetchQuantedaStm('all');
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -331,6 +345,7 @@ function App() {
         if (selectedPublishers.length > 0) params.set('publishers', selectedPublishers.join(','));
         if (selectedDecade) params.set('decade', String(selectedDecade));
         if (selectedYear) params.set('year', String(selectedYear));
+        if (provenanceTier && provenanceTier !== 'all') params.set('provenance_tier', provenanceTier);
         params.set('limit', String(inspectorLimit));
         const res = await fetch(`/api/marc21-search?${params.toString()}`);
         if (res.ok) {
@@ -358,6 +373,7 @@ function App() {
     selectedPublishers,
     selectedDecade,
     selectedYear,
+    provenanceTier,
     inspectorLimit,
     inspectorGlobalScope,
   ]);
@@ -484,14 +500,23 @@ function App() {
 
           {/* Right: Active Filter Pill, Theme Toggle, Upload, APA Modal, Scholar Badge & Right Inspector Toggle */}
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
-            {(selectedYear || selectedDecade || selectedPublishers.length > 0) && (
+            {(selectedYear || selectedDecade || selectedPublishers.length > 0 || provenanceTier !== 'all') && (
               <button
                 onClick={handleResetTemporal}
-                title="Reset Sub-Corpus Filters (Timeframe & Publishers)"
+                title="Reset Active Sub-Corpus Filters (Provenance Tier, Timeframe & Publishers)"
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-neoliberal/15 border border-neoliberal/40 font-mono text-[10px] text-neoliberal hover:bg-neoliberal/25 transition-colors cursor-pointer"
               >
                 <span>
                   {[
+                    provenanceTier !== 'all'
+                      ? provenanceTier === 'tier1'
+                        ? 'Tier 1: Full Books'
+                        : provenanceTier === 'tier2'
+                        ? 'Tier 2: TOCs'
+                        : provenanceTier === 'tier3'
+                        ? 'Tier 3: Blurbs'
+                        : 'Tier 4: MARC21'
+                      : null,
                     selectedYear ? `Year: ${selectedYear}` : selectedDecade ? `${selectedDecade}s` : null,
                     selectedPublishers.length > 0
                       ? `${selectedPublishers.length} Pub${selectedPublishers.length > 1 ? 's' : ''}`
@@ -1059,6 +1084,63 @@ function App() {
                         : `Re-Estimate (${ldaMode} · K=${numTopics})`}
                     </span>
                   </button>
+                </div>
+
+                {/* 2A. 4 Verified Archival Provenance Tier Filter */}
+                <div className="bg-obsidian-950/80 border border-emerald-500/20 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <InfoTooltip
+                      title="4 Verified Archival Provenance Tiers"
+                      content="Isolate results strictly by textual depth: Tier 1 Complete Full-Text Books (27,354 works), Tier 2 Digitized TOCs (162,963 works), Tier 3 Substantive Blurbs >=100w (332,417 works), or Tier 4 MARC21 Bibliographic Metadata (9.53M works). Updates LDA, Keyness G², STM, and MARC21 Inspector together."
+                      showIcon
+                    >
+                      <span className="font-mono text-[10px] uppercase tracking-widest text-emerald-300 flex items-center gap-1.5 font-bold">
+                        <Layers className="w-3 h-3 text-emerald-400" />
+                        Archival Provenance Tier
+                      </span>
+                    </InfoTooltip>
+                    {provenanceTier !== 'all' && (
+                      <button
+                        onClick={() => handleProvenanceTierSelect('all')}
+                        className="font-mono text-[9px] text-emerald-300 hover:underline cursor-pointer"
+                      >
+                        All 4
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    {(
+                      [
+                        { id: 'all', label: 'All 4 Tiers (Unified)', stat: '10.61M', color: 'traditional' },
+                        { id: 'tier1', label: 'Tier 1 · Full-Text Books', stat: '27.4k · 59.7%w', color: 'emerald' },
+                        { id: 'tier2', label: 'Tier 2 · Digitized TOCs', stat: '163k · 7.4%w', color: 'traditional' },
+                        { id: 'tier3', label: 'Tier 3 · Blurbs (≥100w)', stat: '332k · 7.0%w', color: 'neoliberal' },
+                        { id: 'tier4', label: 'Tier 4 · MARC21 (<100w)', stat: '9.53M · 25.9%w', color: 'critical' },
+                      ] as { id: ProvenanceTier; label: string; stat: string; color: string }[]
+                    ).map((tItem) => {
+                      const isTierActive = provenanceTier === tItem.id;
+                      return (
+                        <button
+                          key={tItem.id}
+                          type="button"
+                          onClick={() => handleProvenanceTierSelect(tItem.id)}
+                          disabled={isTraining}
+                          className={clsx(
+                            'w-full flex items-center justify-between px-2 py-1.5 rounded-lg border text-left font-mono text-[9.5px] transition-all cursor-pointer disabled:opacity-50',
+                            isTierActive
+                              ? 'bg-emerald-500/15 border-emerald-400 text-parchment-50 font-bold'
+                              : 'bg-obsidian-900/75 border-white/[0.06] text-parchment-300 hover:border-white/20 hover:text-parchment-100'
+                          )}
+                        >
+                          <span className="truncate">{tItem.label}</span>
+                          <span className="text-[8.5px] text-emerald-300/90 tabular-nums shrink-0 ml-1">
+                            {tItem.stat}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {/* 2B. Sub-Corpus Slicer: Timeframe (Decade / Year) & Single/Multi-Publisher Selector */}
@@ -2280,6 +2362,14 @@ function App() {
              ================================================================= */}
           {workspaceMode === 'bento' && (
             <>
+              {/* Verified 4-Tier Archival Provenance Inspector & Individual Stratum Switcher */}
+              <ProvenanceTierExplorer
+                activeTier={provenanceTier}
+                onSelectTier={handleProvenanceTierSelect}
+                tiersReport={provenanceTiersSummary}
+                isLoading={isTraining}
+              />
+
               {/* Upper Bento Row: Topic Posterior Distribution (7 cols) + Diachronic Trajectory (5 cols) */}
               <div className="grid grid-cols-1 2xl:grid-cols-12 gap-4 items-stretch">
                 <div className="2xl:col-span-7">
@@ -2368,6 +2458,8 @@ function App() {
                 onYearClick={handleYearClick}
                 robustnessTelemetry={robustnessTelemetry}
                 quantedaStm={quantedaStm}
+                activeTier={provenanceTier}
+                onSelectTier={handleProvenanceTierSelect}
               />
 
               {/* Full End-to-End Pipeline & Methodology Explainer Section */}
@@ -2439,6 +2531,8 @@ function App() {
               onYearClick={handleYearClick}
               robustnessTelemetry={robustnessTelemetry}
               quantedaStm={quantedaStm}
+              activeTier={provenanceTier}
+              onSelectTier={handleProvenanceTierSelect}
             />
           )}
 

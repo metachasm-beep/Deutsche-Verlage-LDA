@@ -32,6 +32,7 @@ import {
   type ModeComparisonRow,
   type SLDADiagnostics,
   type QuantedaSTMReport,
+  type ProvenanceTier,
 } from '../hooks/useLDA';
 import { QuantedaKeynessAndSTMPanel } from './QuantedaKeynessAndSTMPanel';
 import { InfoTooltip } from './InfoTooltip';
@@ -62,6 +63,8 @@ interface HypothesisAndExportWorkbenchProps {
   onYearClick?: (year: number) => void;
   robustnessTelemetry?: any;
   quantedaStm?: QuantedaSTMReport | null;
+  activeTier?: ProvenanceTier;
+  onSelectTier?: (tier: ProvenanceTier) => void;
 }
 
 const DEFAULT_SEEDS: Record<string, string[]> = {
@@ -125,6 +128,8 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
   onYearClick,
   robustnessTelemetry,
   quantedaStm,
+  activeTier = 'all',
+  onSelectTier,
 }) => {
   // Module 5 State: Custom Seed Lexicon Editor & Hyperparameters
   const [localSeeds, setLocalSeeds] = useState<Record<string, string[]>>(DEFAULT_SEEDS);
@@ -789,7 +794,7 @@ if __name__ == "__main__":
       {/* =====================================================================
           MODULE 4: QUANTEDA DUNNING'S G² KEYNESS BUTTERFLY & 12-TOPIC STM TABLE
          ===================================================================== */}
-      <QuantedaKeynessAndSTMPanel quantedaStm={quantedaStm ?? null} />
+      <QuantedaKeynessAndSTMPanel quantedaStm={quantedaStm ?? null} activeTier={activeTier} onSelectTier={onSelectTier} />
 
       {/* =====================================================================
           MODULE 5: INTERACTIVE CUSTOM SEED-WORD & PRIOR SENSITIVITY WORKBENCH

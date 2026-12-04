@@ -14,10 +14,13 @@ import type {
   QuantedaSTMReport,
   KeynessTermRow,
   STMCovariateRow,
+  ProvenanceTier,
 } from '../hooks/useLDA';
 
 interface QuantedaKeynessAndSTMPanelProps {
   quantedaStm: QuantedaSTMReport | null;
+  activeTier?: ProvenanceTier;
+  onSelectTier?: (tier: ProvenanceTier) => void;
 }
 
 const BOILERPLATE_ARTIFACT_TOKENS = new Set([
@@ -91,6 +94,8 @@ function formatPValue(p: number): string {
 
 export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProps> = ({
   quantedaStm,
+  activeTier = 'all',
+  onSelectTier,
 }) => {
   const [contrastMode, setContrastMode] = useState<'camp' | 'diachronic'>('camp');
   const [scaleMode, setScaleMode] = useState<'g2_log' | 'log_odds'>('g2_log');
@@ -234,6 +239,36 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
               content="Keyness (G²) compares two groups of books like a tug-of-war to spot the single most distinctive words of each camp. STM (Structural Topic Model) runs regressions to prove whether publisher type or the 55-year timeline statistically drives each topic."
             />
           </h2>
+          {onSelectTier && (
+            <div className="flex flex-wrap items-center gap-1 mt-2 font-mono text-[10px]">
+              <span className="text-parchment-300 mr-1 uppercase tracking-wider text-[9px]">
+                Provenance Stratum:
+              </span>
+              {(
+                [
+                  { id: 'all', label: 'All Tiers (10.61M)' },
+                  { id: 'tier1', label: 'Tier 1 · Full Books' },
+                  { id: 'tier2', label: 'Tier 2 · TOCs' },
+                  { id: 'tier3', label: 'Tier 3 · Blurbs' },
+                  { id: 'tier4', label: 'Tier 4 · MARC21' },
+                ] as { id: ProvenanceTier; label: string }[]
+              ).map((tOpt) => (
+                <button
+                  key={tOpt.id}
+                  type="button"
+                  onClick={() => onSelectTier(tOpt.id)}
+                  className={clsx(
+                    'px-2 py-0.5 rounded border transition-colors cursor-pointer',
+                    activeTier === tOpt.id
+                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold'
+                      : 'bg-obsidian-950 border-white/10 text-parchment-300 hover:border-white/25 hover:text-parchment-100'
+                  )}
+                >
+                  {tOpt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Contrast Mode Switcher */}
@@ -803,42 +838,68 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
           </table>
         </div>
 
-        {/* Bottom STM Headline Verification Strip */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2.5 border-t border-white/[0.07] font-mono text-[10px]">
-          <div className="p-2.5 rounded-lg bg-obsidian-900/90 border border-traditional/30 flex items-center justify-between gap-2">
-            <div>
-              <span className="block text-[9px] uppercase text-parchment-300">
-                Strongest Confessional Anchor (β₁)
-              </span>
-              <strong className="text-traditional">
-                T02 Ecclesiology (-4.77%, t = -158.8***)
-              </strong>
+        {/* Bottom STM Headline Verification Strip (Dynamically Computed for Active Tier) */}
+        {(() => {
+          const allStm = quantedaStm?.stm_covariate_regressions || [];
+          const strongestConf = [...allStm].sort(
+            (a, b) => a.secular_vs_confessional_effect_pct - b.secular_vs_confessional_effect_pct
+          )[0];
+          const strongestSec = [...allStm].sort(
+            (a, b) => b.secular_vs_confessional_effect_pct - a.secular_vs_confessional_effect_pct
+          )[0];
+          const largestGrowth = [...allStm].sort(
+            (a, b) => b.diachronic_1970_2025_shift_pct - a.diachronic_1970_2025_shift_pct
+          )[0];
+          const shortTitle = (r?: STMCovariateRow) => {
+            if (!r) return '—';
+            const parsed = parseTopicLabel(r.topic_label);
+            const w = parsed.lemmas.split(',')[0]?.trim() || parsed.regime;
+            return `T${String(r.topic_id).padStart(2, '0')} ${w}`;
+          };
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2.5 border-t border-white/[0.07] font-mono text-[10px]">
+              <div className="p-2.5 rounded-lg bg-obsidian-900/90 border border-traditional/30 flex items-center justify-between gap-2">
+                <div>
+                  <span className="block text-[9px] uppercase text-parchment-300">
+                    Strongest Confessional Anchor (β₁)
+                  </span>
+                  <strong className="text-traditional">
+                    {strongestConf
+                      ? `${shortTitle(strongestConf)} (${strongestConf.secular_vs_confessional_effect_pct.toFixed(2)}%, t = ${strongestConf.secular_t_stat.toFixed(1)})`
+                      : '—'}
+                  </strong>
+                </div>
+                <CheckCircle2 className="w-4 h-4 text-traditional shrink-0" />
+              </div>
+              <div className="p-2.5 rounded-lg bg-obsidian-900/90 border border-critical/30 flex items-center justify-between gap-2">
+                <div>
+                  <span className="block text-[9px] uppercase text-parchment-300">
+                    Strongest Secular Ownership Lift (β₁)
+                  </span>
+                  <strong className="text-critical">
+                    {strongestSec
+                      ? `${shortTitle(strongestSec)} (+${strongestSec.secular_vs_confessional_effect_pct.toFixed(2)}%, t = +${strongestSec.secular_t_stat.toFixed(1)})`
+                      : '—'}
+                  </strong>
+                </div>
+                <CheckCircle2 className="w-4 h-4 text-critical shrink-0" />
+              </div>
+              <div className="p-2.5 rounded-lg bg-obsidian-900/90 border border-neoliberal/30 flex items-center justify-between gap-2">
+                <div>
+                  <span className="block text-[9px] uppercase text-parchment-300">
+                    Largest 55-Year Expansion (β₂)
+                  </span>
+                  <strong className="text-neoliberal">
+                    {largestGrowth
+                      ? `${shortTitle(largestGrowth)} (${largestGrowth.diachronic_1970_2025_shift_pct >= 0 ? '+' : ''}${largestGrowth.diachronic_1970_2025_shift_pct.toFixed(2)}%, t = ${largestGrowth.diachronic_t_stat >= 0 ? '+' : ''}${largestGrowth.diachronic_t_stat.toFixed(1)})`
+                      : '—'}
+                  </strong>
+                </div>
+                <CheckCircle2 className="w-4 h-4 text-neoliberal shrink-0" />
+              </div>
             </div>
-            <CheckCircle2 className="w-4 h-4 text-traditional shrink-0" />
-          </div>
-          <div className="p-2.5 rounded-lg bg-obsidian-900/90 border border-critical/30 flex items-center justify-between gap-2">
-            <div>
-              <span className="block text-[9px] uppercase text-parchment-300">
-                Strongest Secular Ownership Lift (β₁)
-              </span>
-              <strong className="text-critical">
-                T07 Subjectivity (+4.36%, t = +95.9***)
-              </strong>
-            </div>
-            <CheckCircle2 className="w-4 h-4 text-critical shrink-0" />
-          </div>
-          <div className="p-2.5 rounded-lg bg-obsidian-900/90 border border-neoliberal/30 flex items-center justify-between gap-2">
-            <div>
-              <span className="block text-[9px] uppercase text-parchment-300">
-                Largest 55-Year Expansion (β₂)
-              </span>
-              <strong className="text-neoliberal">
-                T06 Sociology &amp; Ethics (+10.45%, t = +170.5***)
-              </strong>
-            </div>
-            <CheckCircle2 className="w-4 h-4 text-neoliberal shrink-0" />
-          </div>
-        </div>
+          );
+        })()}
       </div>
     </div>
   );
