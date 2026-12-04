@@ -30,6 +30,7 @@ from scripts.hathitrust_fullbook_harvester import (
     load_all_dnb_shards,
     save_sharded_dnb_corpus,
 )
+from app.domain.field_classification import classify_ddc_macro_field
 
 # Suppress InsecureRequestWarning when falling back on Windows SSL cert stores
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -740,6 +741,7 @@ def parse_marc_record(
         "urn": urn,
         "doi": doi,
         "ddc": ";".join(ddc_list),
+        "ddc_field": classify_ddc_macro_field(full_title, combined_text[:700], explicit_ddc=";".join(ddc_list)),
         "oa_pdf_url": oa_pdf_url,
         "oa_candidate_urls": oa_candidate_urls,
         "toc_pdf_url": toc_pdf_url,
@@ -5082,11 +5084,94 @@ def execute_turbo_complete_works_harvester(
     }
 
 
+BALANCED_DDC_FIELD_QUERIES = [
+    ("religion_theology", "(dcs=200* or dcs=220* or dcs=230* or dcs=290*)"),
+    ("philosophy_psychology", "(dcs=100* or dcs=130* or dcs=150*)"),
+    ("social_politics_edu", "(dcs=300* or dcs=320* or dcs=360* or dcs=370*)"),
+    ("law_econ_business", "(dcs=330* or dcs=340* or dcs=650*)"),
+    ("medicine_health", "(dcs=610*)"),
+    ("natural_sci_tech", "(dcs=004* or dcs=500* or dcs=510* or dcs=530* or dcs=540* or dcs=570* or dcs=620*)"),
+    ("literature_arts_lang", "(dcs=400* or dcs=700* or dcs=780* or dcs=800* or dcs=830* or dcs=B)"),
+    ("history_geography", "(dcs=900* or dcs=910* or dcs=943*)"),
+]
+
+
+def run_balanced_ddc_quota_harvest(
+    quota_per_field_decade: int = 200,
+    output_file: str = "data/dnb_balanced_ddc_quota_harvest.csv",
+    fetch_blurbs: bool = True,
+    decades: tuple = ((1970, 1979), (1980, 1989), (1990, 1999), (2000, 2009), (2010, 2019), (2020, 2025)),
+):
+    """
+    Equal-Quota Stratified Harvester across all 8 canonical German DDC macro-fields (000–900, B)
+    x 6 decades (1970–2025). Enforces strict equal per-field x per-decade quotas so future
+    harvests grow Tier 1/2/3 evenly across every German discipline and industry.
+    """
+    base_url = "https://services.dnb.de/sru/dnb"
+    all_rows = []
+    seen_idns = set()
+
+    print(
+        f"Starting Balanced DDC Quota Harvest: 8 Macro-Fields x {len(decades)} Decades "
+        f"(quota = {quota_per_field_decade} works/cell, target = {8 * len(decades) * quota_per_field_decade:,} works)...",
+        flush=True,
+    )
+    for field_id, dcs_clause in BALANCED_DDC_FIELD_QUERIES:
+        for y0, y1 in decades:
+            cell_rows = []
+            start_rec = 1
+            query = f"spr=ger and jhr>={y0} and jhr<={y1} and {dcs_clause}"
+            while len(cell_rows) < quota_per_field_decade:
+                params = {
+                    "operation": "searchRetrieve",
+                    "version": "1.1",
+                    "query": query,
+                    "recordSchema": "MARC21-xml",
+                    "maximumRecords": str(min(100, quota_per_field_decade - len(cell_rows))),
+                    "startRecord": str(start_rec),
+                }
+                try:
+                    resp = fetch_url_with_ssl_fallback(base_url, params=params, timeout=25)
+                    if resp.status_code != 200:
+                        break
+                    tree = ET.fromstring(resp.content)
+                    recs = tree.findall(".//zs:record", NS)
+                    if not recs:
+                        break
+                    for r in recs:
+                        parsed = parse_marc_record(r, fetch_blurbs=fetch_blurbs)
+                        if not parsed or not parsed.get("title"):
+                            continue
+                        idn = parsed.get("idn") or parsed["title"].lower()
+                        if idn in seen_idns:
+                            continue
+                        seen_idns.add(idn)
+                        parsed["ddc_field"] = field_id
+                        parsed["quota_cell"] = f"{field_id}:{y0}s"
+                        cell_rows.append(parsed)
+                        if len(cell_rows) >= quota_per_field_decade:
+                            break
+                    start_rec += len(recs)
+                except Exception as exc:
+                    print(f"  [WARN] {field_id} {y0}-{y1}: {exc}", flush=True)
+                    break
+            all_rows.extend(cell_rows)
+            print(f"  [{field_id:<22s} | {y0}-{y1}] harvested {len(cell_rows):>4d}/{quota_per_field_decade} works", flush=True)
+
+    if all_rows:
+        os.makedirs(os.path.dirname(output_file) or ".", exist_ok=True)
+        pd.DataFrame(all_rows).to_csv(output_file, index=False, encoding="utf-8")
+        print(f"Saved {len(all_rows):,} balanced DDC-quota records (with explicit ddc & ddc_field) -> {output_file}", flush=True)
+    return all_rows
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Wave-12 Unfiltered All-Sachgruppen (000-990, B, K, S) Deutsche Nationalbibliothek (DNB) Full-Text Harvester + Zstd Parquet Streamer (1970-2025)"
     )
     parser.add_argument("--workers", type=int, default=48)
+    parser.add_argument("--balanced-ddc-quotas", action="store_true", help="Run Equal-Quota 8-Field DDC (000-900) x 6-Decade Stratified Harvest with explicit ddc_field tags")
+    parser.add_argument("--quota-per-field-decade", type=int, default=200, help="Target records per Field x Decade cell in --balanced-ddc-quotas mode")
     parser.add_argument("--chunk-words", type=int, default=1000)
     parser.add_argument("--max-chunks-per-book", type=int, default=55)
     parser.add_argument("--max-toc-pdfs", type=int, default=6500)
@@ -5122,6 +5207,13 @@ def main():
     args = parser.parse_args()
 
     start_t = time.time()
+
+    if args.balanced_ddc_quotas:
+        run_balanced_ddc_quota_harvest(
+            quota_per_field_decade=args.quota_per_field_decade,
+            fetch_blurbs=True,
+        )
+        return
 
     if args.turbo_complete_works:
         execute_turbo_complete_works_harvester(

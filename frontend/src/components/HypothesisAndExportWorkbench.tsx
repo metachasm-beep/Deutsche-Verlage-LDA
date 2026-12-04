@@ -34,6 +34,7 @@ import {
   type QuantedaSTMReport,
   type ProvenanceTier,
   type CorpusScope,
+  type FieldBalance,
 } from '../hooks/useLDA';
 import { QuantedaKeynessAndSTMPanel } from './QuantedaKeynessAndSTMPanel';
 import { InfoTooltip } from './InfoTooltip';
@@ -70,6 +71,10 @@ interface HypothesisAndExportWorkbenchProps {
   onSelectCorpusScope?: (scope: CorpusScope) => void;
   tierFixedEffects?: boolean;
   onToggleTierFixedEffects?: (enabled: boolean) => void;
+  fieldBalance?: FieldBalance;
+  onSelectFieldBalance?: (fb: FieldBalance) => void;
+  fieldFixedEffects?: boolean;
+  onToggleFieldFixedEffects?: (enabled: boolean) => void;
 }
 
 const DEFAULT_SEEDS: Record<string, string[]> = {
@@ -139,6 +144,10 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
   onSelectCorpusScope,
   tierFixedEffects = true,
   onToggleTierFixedEffects,
+  fieldBalance = 'raw',
+  onSelectFieldBalance,
+  fieldFixedEffects = false,
+  onToggleFieldFixedEffects,
 }) => {
   // Module 5 State: Custom Seed Lexicon Editor & Hyperparameters
   const [localSeeds, setLocalSeeds] = useState<Record<string, string[]>>(DEFAULT_SEEDS);
@@ -275,7 +284,7 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
         })
         .join('\n');
 
-      const stmScopeLabel = corpusScope === 'core_publishers' ? 'Core Verified Book Publishers' : 'All DNB Catalog';
+      const stmScopeLabel = `${corpusScope === 'core_publishers' ? 'Core Verified Book Publishers' : 'All DNB Catalog'}${fieldBalance === 'ipw_equal' ? ', IPW 1/8 Equal-Field WLS' : ''}${quantedaStm?.field_fixed_effects_active ? ' + 8-Field FE' : ''}`;
       const stmFormula = stmHasFe
         ? '$\\theta_{d,k} \\sim \\text{IsSecular}_d + \\text{TimeNorm}_d + \\gamma_1 \\text{Tier1} + \\gamma_2 \\text{Tier2} + \\gamma_3 \\text{Tier3}$'
         : '$\\theta_{d,k} \\sim \\text{IsSecular}_d + \\text{TimeNorm}_d$';
@@ -816,7 +825,7 @@ if __name__ == "__main__":
       {/* =====================================================================
           MODULE 4: QUANTEDA DUNNING'S G² KEYNESS BUTTERFLY & 12-TOPIC STM TABLE
          ===================================================================== */}
-      <QuantedaKeynessAndSTMPanel quantedaStm={quantedaStm ?? null} activeTier={activeTier} onSelectTier={onSelectTier} corpusScope={corpusScope} onSelectCorpusScope={onSelectCorpusScope} tierFixedEffects={tierFixedEffects} onToggleTierFixedEffects={onToggleTierFixedEffects} />
+      <QuantedaKeynessAndSTMPanel quantedaStm={quantedaStm ?? null} activeTier={activeTier} onSelectTier={onSelectTier} corpusScope={corpusScope} onSelectCorpusScope={onSelectCorpusScope} tierFixedEffects={tierFixedEffects} onToggleTierFixedEffects={onToggleTierFixedEffects} fieldBalance={fieldBalance} onSelectFieldBalance={onSelectFieldBalance} fieldFixedEffects={fieldFixedEffects} onToggleFieldFixedEffects={onToggleFieldFixedEffects} />
 
       {/* =====================================================================
           MODULE 5: INTERACTIVE CUSTOM SEED-WORD & PRIOR SENSITIVITY WORKBENCH

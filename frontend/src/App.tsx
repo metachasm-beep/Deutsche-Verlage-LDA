@@ -37,7 +37,7 @@ import {
   Moon,
   Maximize2,
 } from 'lucide-react';
-import { useLDA, type LDAMode, type ProvenanceTier, type CorpusScope } from './hooks/useLDA';
+import { useLDA, type LDAMode, type ProvenanceTier, type CorpusScope, type FieldBalance } from './hooks/useLDA';
 import { TrendsGraph, COMPREHENSIVE_FALLBACK_PUBLISHERS } from './components/TrendsGraph';
 import { TopicModelViz, getArchetypeTheme, getTopicDisplayLabel, type Topic, type RepresentativeDoc, type Keyword } from './components/TopicModelViz';
 import { PipelineExplainer } from './components/PipelineExplainer';
@@ -80,8 +80,12 @@ function App() {
     setProvenanceTier,
     corpusScope,
     setCorpusScope,
+    fieldBalance,
+    setFieldBalance,
     tierFixedEffects,
     setTierFixedEffects,
+    fieldFixedEffects,
+    setFieldFixedEffects,
     provenanceTiersSummary,
     fetchTrends,
     fetchSummary,
@@ -287,20 +291,36 @@ function App() {
 
   const handleProvenanceTierSelect = (nextTier: ProvenanceTier) => {
     setProvenanceTier(nextTier);
-    runLDA(selectedYear, selectedDecade, numTopics, ldaMode, selectedPublishers, undefined, undefined, nextTier, corpusScope);
-    fetchQuantedaStm(nextTier, corpusScope, tierFixedEffects);
+    runLDA(selectedYear, selectedDecade, numTopics, ldaMode, selectedPublishers, undefined, undefined, nextTier, corpusScope, fieldBalance);
+    fetchQuantedaStm(nextTier, corpusScope, tierFixedEffects, fieldFixedEffects, fieldBalance);
   };
 
   const handleCorpusScopeSelect = (nextScope: CorpusScope) => {
     setCorpusScope(nextScope);
-    fetchProvenanceTiers(nextScope);
-    runLDA(selectedYear, selectedDecade, numTopics, ldaMode, selectedPublishers, undefined, undefined, provenanceTier, nextScope);
-    fetchQuantedaStm(provenanceTier, nextScope, tierFixedEffects);
+    fetchProvenanceTiers(nextScope, fieldBalance);
+    runLDA(selectedYear, selectedDecade, numTopics, ldaMode, selectedPublishers, undefined, undefined, provenanceTier, nextScope, fieldBalance);
+    fetchQuantedaStm(provenanceTier, nextScope, tierFixedEffects, fieldFixedEffects, fieldBalance);
+  };
+
+  const handleFieldBalanceSelect = (nextBal: FieldBalance) => {
+    setFieldBalance(nextBal);
+    fetchProvenanceTiers(corpusScope, nextBal);
+    runLDA(selectedYear, selectedDecade, numTopics, ldaMode, selectedPublishers, undefined, undefined, provenanceTier, corpusScope, nextBal);
+    fetchQuantedaStm(provenanceTier, corpusScope, tierFixedEffects, fieldFixedEffects, nextBal);
   };
 
   const handleTierFixedEffectsToggle = (enabled: boolean) => {
     setTierFixedEffects(enabled);
-    fetchQuantedaStm(provenanceTier, corpusScope, enabled);
+    const nextFieldFe = enabled ? fieldFixedEffects : false;
+    if (!enabled) setFieldFixedEffects(false);
+    fetchQuantedaStm(provenanceTier, corpusScope, enabled, nextFieldFe, fieldBalance);
+  };
+
+  const handleFieldFixedEffectsToggle = (enabled: boolean) => {
+    setFieldFixedEffects(enabled);
+    const nextTierFe = enabled ? true : tierFixedEffects;
+    if (enabled) setTierFixedEffects(true);
+    fetchQuantedaStm(provenanceTier, corpusScope, nextTierFe, enabled, fieldBalance);
   };
 
   const handleResetTemporal = () => {
@@ -309,10 +329,11 @@ function App() {
     setSelectedPublishers([]);
     setProvenanceTier('all');
     setCorpusScope('all_dnb');
+    setFieldBalance('raw');
     if (!ideologicalFilter) setSelectedTopicIndex(0);
-    fetchProvenanceTiers('all_dnb');
-    runLDA(null, null, numTopics, ldaMode, [], undefined, undefined, 'all', 'all_dnb');
-    fetchQuantedaStm('all', 'all_dnb', tierFixedEffects);
+    fetchProvenanceTiers('all_dnb', 'raw');
+    runLDA(null, null, numTopics, ldaMode, [], undefined, undefined, 'all', 'all_dnb', 'raw');
+    fetchQuantedaStm('all', 'all_dnb', tierFixedEffects, fieldFixedEffects, 'raw');
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -520,15 +541,16 @@ function App() {
 
           {/* Right: Active Filter Pill, Theme Toggle, Upload, APA Modal, Scholar Badge & Right Inspector Toggle */}
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
-            {(selectedYear || selectedDecade || selectedPublishers.length > 0 || provenanceTier !== 'all' || corpusScope !== 'all_dnb') && (
+            {(selectedYear || selectedDecade || selectedPublishers.length > 0 || provenanceTier !== 'all' || corpusScope !== 'all_dnb' || fieldBalance !== 'raw') && (
               <button
                 onClick={handleResetTemporal}
-                title="Reset Active Sub-Corpus Filters (Publisher Scope, Provenance Tier, Timeframe & Publishers)"
+                title="Reset Active Sub-Corpus Filters (Publisher Scope, Field Parity, Provenance Tier, Timeframe & Publishers)"
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-neoliberal/15 border border-neoliberal/40 font-mono text-[10px] text-neoliberal hover:bg-neoliberal/25 transition-colors cursor-pointer"
               >
                 <span>
                   {[
                     corpusScope === 'core_publishers' ? 'Core Book Publishers' : null,
+                    fieldBalance === 'ipw_equal' ? 'Equal 8-Field IPW' : null,
                     provenanceTier !== 'all'
                       ? provenanceTier === 'tier1'
                         ? 'Tier 1: Full Books'
@@ -1157,6 +1179,36 @@ function App() {
                       )}
                     >
                       All DNB (10.6M)
+                    </button>
+                  </div>
+
+                  {/* Equal 8-Field IPW Balance Toggle */}
+                  <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-obsidian-900 border border-white/10 font-mono text-[9px]">
+                    <button
+                      type="button"
+                      onClick={() => handleFieldBalanceSelect('ipw_equal')}
+                      disabled={isTraining}
+                      className={clsx(
+                        'py-1 px-1.5 rounded text-center transition-all cursor-pointer truncate',
+                        fieldBalance === 'ipw_equal'
+                          ? 'bg-neoliberal text-obsidian-950 font-bold'
+                          : 'text-parchment-300 hover:text-parchment-100'
+                      )}
+                    >
+                      Equal 8-Field IPW
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleFieldBalanceSelect('raw')}
+                      disabled={isTraining}
+                      className={clsx(
+                        'py-1 px-1.5 rounded text-center transition-all cursor-pointer truncate',
+                        fieldBalance === 'raw'
+                          ? 'bg-white/15 text-parchment-50 font-bold'
+                          : 'text-parchment-300 hover:text-parchment-100'
+                      )}
+                    >
+                      Raw Field Mix
                     </button>
                   </div>
 
@@ -2444,6 +2496,8 @@ function App() {
                 onSelectTier={handleProvenanceTierSelect}
                 corpusScope={corpusScope}
                 onSelectCorpusScope={handleCorpusScopeSelect}
+                fieldBalance={fieldBalance}
+                onSelectFieldBalance={handleFieldBalanceSelect}
                 tiersReport={provenanceTiersSummary}
                 isLoading={isTraining}
               />
@@ -2542,6 +2596,10 @@ function App() {
                 onSelectCorpusScope={handleCorpusScopeSelect}
                 tierFixedEffects={tierFixedEffects}
                 onToggleTierFixedEffects={handleTierFixedEffectsToggle}
+                fieldBalance={fieldBalance}
+                onSelectFieldBalance={handleFieldBalanceSelect}
+                fieldFixedEffects={fieldFixedEffects}
+                onToggleFieldFixedEffects={handleFieldFixedEffectsToggle}
               />
 
               {/* Full End-to-End Pipeline & Methodology Explainer Section */}
@@ -2619,6 +2677,10 @@ function App() {
               onSelectCorpusScope={handleCorpusScopeSelect}
               tierFixedEffects={tierFixedEffects}
               onToggleTierFixedEffects={handleTierFixedEffectsToggle}
+              fieldBalance={fieldBalance}
+              onSelectFieldBalance={handleFieldBalanceSelect}
+              fieldFixedEffects={fieldFixedEffects}
+              onToggleFieldFixedEffects={handleFieldFixedEffectsToggle}
             />
           )}
 

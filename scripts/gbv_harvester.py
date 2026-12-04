@@ -1,12 +1,18 @@
 import argparse
 import os
 import re
+import sys
 import time
 import unicodedata
 import urllib3
 import requests
 import xml.etree.ElementTree as ET
 import pandas as pd
+
+_ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT_DIR not in sys.path:
+    sys.path.insert(0, _ROOT_DIR)
+from app.domain.field_classification import classify_ddc_macro_field
 
 # Suppress InsecureRequestWarning when falling back on Windows SSL cert stores
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -160,6 +166,7 @@ def parse_gbv_marc_record(
     bkl_codes = []
     bkl_labels = []
     rvk_codes = []
+    ddc_codes = []
     abstracts = []
     keywords = []
     blurb_url = ""
@@ -189,6 +196,13 @@ def parse_gbv_marc_record(
             sub_a = field.find("marc:subfield[@code='a']", NS)
             if sub_a is not None and sub_a.text:
                 isbn = normalize_german_text(sub_a.text)
+
+        elif tag == '082':
+            for sub_a in field.findall("marc:subfield[@code='a']", NS):
+                if sub_a is not None and sub_a.text:
+                    c = normalize_german_text(sub_a.text)
+                    if c and c not in ddc_codes:
+                        ddc_codes.append(c)
 
         elif tag == '084':
             sub_a = field.find("marc:subfield[@code='a']", NS)
@@ -309,6 +323,8 @@ def parse_gbv_marc_record(
         'series': series,
         'bkl_codes': bkl_str,
         'rvk_codes': ", ".join(rvk_codes),
+        'ddc': ";".join(ddc_codes),
+        'ddc_field': classify_ddc_macro_field(full_title, combined_text[:500], explicit_ddc=";".join(ddc_codes)),
         'gbv_holdings_count': len(holding_libraries),
         'corpus_layer': 'primary_oa_or_toc' if (oa_text or toc_text) else 'paratext_catalog',
         'keywords': keyword_str,

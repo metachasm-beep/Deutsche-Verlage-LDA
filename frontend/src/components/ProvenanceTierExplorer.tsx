@@ -11,10 +11,29 @@ import {
   ChevronUp,
   ShieldCheck,
   Filter,
+  Scale,
+  Table2,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { InfoTooltip } from './InfoTooltip';
-import type { ProvenanceTier, CorpusScope } from '../hooks/useLDA';
+import type { ProvenanceTier, CorpusScope, FieldBalance, FieldDefinition } from '../hooks/useLDA';
+
+export interface FieldDistCell {
+  passages: number;
+  words: number;
+  raw_pct: number;
+  classified_share_pct: number;
+  target_equal_pct: number;
+  ipw_weight: number;
+}
+
+export interface TierFieldDistribution {
+  classified_passages: number;
+  classified_pct: number;
+  general_other_passages: number;
+  general_other_pct: number;
+  fields: Record<string, FieldDistCell>;
+}
 
 export interface ProvenanceTierSummaryItem {
   id: ProvenanceTier;
@@ -23,6 +42,7 @@ export interface ProvenanceTierSummaryItem {
   description: string;
   accent?: string;
   corpus_scope?: CorpusScope;
+  field_balance?: FieldBalance;
   unique_works: number;
   passages: number;
   total_words: number;
@@ -31,6 +51,7 @@ export interface ProvenanceTierSummaryItem {
   secular_documents: number;
   confessional_documents: number;
   other_excluded_docs?: number;
+  ipw_effective_n?: number;
   regime_shares: {
     Traditional: number;
     Neoliberal: number;
@@ -38,12 +59,16 @@ export interface ProvenanceTierSummaryItem {
   };
   topic_prevalence?: number[];
   decade_counts?: Record<string, number>;
+  field_distribution?: TierFieldDistribution;
 }
 
 export interface ProvenanceTiersReport {
   generated_at?: string;
   total_shards_audited?: number;
   active_scope?: CorpusScope;
+  active_field_balance?: FieldBalance;
+  field_definitions?: FieldDefinition[];
+  field_matrix?: Record<string, TierFieldDistribution>;
   total_passages?: number;
   secular_documents?: number;
   confessional_documents?: number;
@@ -73,6 +98,8 @@ interface ProvenanceTierExplorerProps {
   onSelectTier: (tier: ProvenanceTier) => void;
   corpusScope: CorpusScope;
   onSelectCorpusScope: (scope: CorpusScope) => void;
+  fieldBalance: FieldBalance;
+  onSelectFieldBalance: (fb: FieldBalance) => void;
   tiersReport: ProvenanceTiersReport | null;
   isLoading?: boolean;
 }
@@ -185,17 +212,22 @@ export const ProvenanceTierExplorer: React.FC<ProvenanceTierExplorerProps> = ({
   onSelectTier,
   corpusScope,
   onSelectCorpusScope,
+  fieldBalance,
+  onSelectFieldBalance,
   tiersReport,
   isLoading = false,
 }) => {
   const [showConvergence, setShowConvergence] = useState(false);
   const [showNoiseAudit, setShowNoiseAudit] = useState(false);
+  const [showFieldMatrix, setShowFieldMatrix] = useState(false);
 
   const tierList: ProvenanceTierSummaryItem[] = (['tier1', 'tier2', 'tier3', 'tier4'] as const).map(
     (tk, idx) => (tiersReport?.tiers?.[tk] as ProvenanceTierSummaryItem) || FALLBACK_TIERS[idx]
   );
 
   const convergence = tiersReport?.cross_tier_convergence || {};
+  const fieldDefs = tiersReport?.field_definitions || [];
+  const fieldMatrix = tiersReport?.field_matrix || {};
   const excludedAudit = tiersReport?.excluded_noise_audit || {};
   const totalExcluded = tiersReport?.total_excluded_nonbook_or_unmapped || 0;
   const activeTotalPassages =
@@ -275,6 +307,47 @@ export const ProvenanceTierExplorer: React.FC<ProvenanceTierExplorerProps> = ({
             </InfoTooltip>
           </div>
 
+          {/* Field / Industry Parity Switcher (Raw vs. IPW 1/8 Equal Field Balance) */}
+          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-obsidian-950 border border-white/15">
+            <InfoTooltip
+              title="Field-Equalized (1/8 IPW Level Playing Field)"
+              content="Applies clipped Inverse Probability Weights (w = 12.5% / observed field share) so all 8 DDC industries (Theology, Philosophy/Psych, Social Sci, Law/Econ/Business, Medicine, STEM/Engineering, Literature/Arts, History) carry an exact equal 12.5% statistical voice inside every tier — preventing any single field from dominating results."
+            >
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => onSelectFieldBalance('ipw_equal')}
+                className={clsx(
+                  'px-2.5 py-1 rounded-md transition-all cursor-pointer inline-flex items-center gap-1',
+                  fieldBalance === 'ipw_equal'
+                    ? 'bg-neoliberal text-obsidian-950 font-bold'
+                    : 'text-parchment-300 hover:text-parchment-100'
+                )}
+              >
+                <Scale className="w-3 h-3" />
+                <span>Equal 8-Field (IPW)</span>
+              </button>
+            </InfoTooltip>
+            <InfoTooltip
+              title="Raw Unweighted Field Proportions"
+              content="Uses raw observed corpus proportions without field reweighting."
+            >
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => onSelectFieldBalance('raw')}
+                className={clsx(
+                  'px-2.5 py-1 rounded-md transition-all cursor-pointer',
+                  fieldBalance === 'raw'
+                    ? 'bg-white/15 text-parchment-50 font-bold'
+                    : 'text-parchment-300 hover:text-parchment-100'
+                )}
+              >
+                Raw Mix
+              </button>
+            </InfoTooltip>
+          </div>
+
           <button
             type="button"
             onClick={() => onSelectTier('all')}
@@ -289,6 +362,23 @@ export const ProvenanceTierExplorer: React.FC<ProvenanceTierExplorerProps> = ({
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span>All 4 Tiers ({formatCompact(activeTotalPassages)})</span>
           </button>
+
+          {fieldDefs.length > 0 && Object.keys(fieldMatrix).length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowFieldMatrix((p) => !p)}
+              className={clsx(
+                'px-2.5 py-1.5 rounded-lg border inline-flex items-center gap-1 cursor-pointer transition-colors',
+                showFieldMatrix
+                  ? 'bg-neoliberal/15 border-neoliberal/50 text-neoliberal font-bold'
+                  : 'bg-obsidian-950 hover:bg-obsidian-900 border-white/15 text-parchment-200'
+              )}
+            >
+              <Table2 className="w-3 h-3 text-neoliberal" />
+              <span>Tier × 8-Field Balance</span>
+              {showFieldMatrix ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            </button>
+          )}
 
           {totalExcluded > 0 && (
             <button
@@ -324,6 +414,90 @@ export const ProvenanceTierExplorer: React.FC<ProvenanceTierExplorerProps> = ({
           )}
         </div>
       </div>
+
+      {/* Expandable Tier x 8-Field / Industry Balance Audit Matrix */}
+      {showFieldMatrix && fieldDefs.length > 0 && Object.keys(fieldMatrix).length > 0 && (
+        <div className="p-3.5 rounded-xl bg-obsidian-950/95 border border-neoliberal/30 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <InfoTooltip
+              title="How IPW Field-Equalization Levels All 8 Industries"
+              content="Each cell shows the observed field percentage in that tier and its Inverse Probability Weight (w = 12.5% / observed share, clipped to [0.20×, 5.00×]). Gold (<0.7×) = over-represented field scaled down; Cyan (>1.5×) = under-represented field scaled up so all 8 DDC industries carry equal weight."
+              showIcon
+            >
+              <span className="font-mono text-[10px] uppercase tracking-widest text-neoliberal font-bold">
+                Tier × 8-Field / Industry Distribution &amp; IPW Balancing Weights (Target = 12.5% per Field)
+              </span>
+            </InfoTooltip>
+            <span className="font-mono text-[9px] text-parchment-300">
+              Active Mode:{' '}
+              <strong className={fieldBalance === 'ipw_equal' ? 'text-neoliberal' : 'text-parchment-100'}>
+                {fieldBalance === 'ipw_equal' ? 'Equal 8-Field (IPW 1/8 ON)' : 'Raw Observed Proportions'}
+              </strong>
+            </span>
+          </div>
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full text-left border-collapse font-mono text-[10px]">
+              <thead>
+                <tr className="border-b border-white/10 text-parchment-300">
+                  <th className="py-1.5 px-2">DDC Macro-Field / Industry</th>
+                  <th className="py-1.5 px-2">DDC Scope</th>
+                  {(['tier1', 'tier2', 'tier3', 'tier4'] as const).map((tk) => (
+                    <th key={tk} className="py-1.5 px-2 text-right">
+                      {tk.toUpperCase()} Raw % · IPW w
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.05]">
+                {fieldDefs.map((fdef) => (
+                  <tr key={fdef.id} className="hover:bg-white/[0.03]">
+                    <td className="py-1.5 px-2 font-bold text-parchment-100">{fdef.label}</td>
+                    <td className="py-1.5 px-2 text-[9px] text-parchment-300">{fdef.ddc_range}</td>
+                    {(['tier1', 'tier2', 'tier3', 'tier4'] as const).map((tk) => {
+                      const cell = fieldMatrix[tk]?.fields?.[fdef.id];
+                      const w = cell?.ipw_weight ?? 1.0;
+                      return (
+                        <td key={tk} className="py-1.5 px-2 text-right tabular-nums whitespace-nowrap">
+                          {cell ? (
+                            <>
+                              <span className="text-parchment-100 font-semibold">
+                                {cell.classified_share_pct.toFixed(1)}%
+                              </span>{' '}
+                              <span
+                                className={clsx(
+                                  'px-1 py-0.5 rounded text-[9px] font-bold',
+                                  w < 0.7
+                                    ? 'bg-traditional/20 text-traditional'
+                                    : w > 1.5
+                                    ? 'bg-neoliberal/20 text-neoliberal'
+                                    : 'bg-emerald-500/15 text-emerald-300'
+                                )}
+                              >
+                                {w.toFixed(2)}×
+                              </span>
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+                <tr className="border-t border-white/10 bg-white/[0.02] text-[9px] text-parchment-300">
+                  <td className="py-1.5 px-2 font-bold">Classified Coverage (% of Tier)</td>
+                  <td className="py-1.5 px-2">DNB SG + BISAC + Lex</td>
+                  {(['tier1', 'tier2', 'tier3', 'tier4'] as const).map((tk) => (
+                    <td key={tk} className="py-1.5 px-2 text-right font-bold text-emerald-300 tabular-nums">
+                      {fieldMatrix[tk] ? `${fieldMatrix[tk].classified_pct.toFixed(1)}%` : '—'}
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Expandable Selection-Bias & Excluded Non-Book Noise Audit Panel */}
       {showNoiseAudit && totalExcluded > 0 && (

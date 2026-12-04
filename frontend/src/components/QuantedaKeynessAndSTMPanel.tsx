@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ShieldCheck,
   SlidersHorizontal,
+  Scale,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { InfoTooltip } from './InfoTooltip';
@@ -18,6 +19,7 @@ import type {
   STMCovariateRow,
   ProvenanceTier,
   CorpusScope,
+  FieldBalance,
   TierFixedEffectCoef,
 } from '../hooks/useLDA';
 
@@ -27,8 +29,12 @@ interface QuantedaKeynessAndSTMPanelProps {
   onSelectTier?: (tier: ProvenanceTier) => void;
   corpusScope?: CorpusScope;
   onSelectCorpusScope?: (scope: CorpusScope) => void;
+  fieldBalance?: FieldBalance;
+  onSelectFieldBalance?: (fb: FieldBalance) => void;
   tierFixedEffects?: boolean;
   onToggleTierFixedEffects?: (enabled: boolean) => void;
+  fieldFixedEffects?: boolean;
+  onToggleFieldFixedEffects?: (enabled: boolean) => void;
 }
 
 const BOILERPLATE_ARTIFACT_TOKENS = new Set([
@@ -139,8 +145,12 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
   onSelectTier,
   corpusScope = 'all_dnb',
   onSelectCorpusScope,
+  fieldBalance = 'raw',
+  onSelectFieldBalance,
   tierFixedEffects = true,
   onToggleTierFixedEffects,
+  fieldFixedEffects = false,
+  onToggleFieldFixedEffects,
 }) => {
   const [contrastMode, setContrastMode] = useState<'camp' | 'diachronic'>('camp');
   const [scaleMode, setScaleMode] = useState<'g2_log' | 'log_odds'>('g2_log');
@@ -260,6 +270,12 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
       quantedaStm.tier_fixed_effects_active &&
       sortedStmRows.some((r) => Boolean(r.tier_fixed_effects))
   );
+  const hasFieldFE = Boolean(
+    activeTier === 'all' &&
+      quantedaStm.field_fixed_effects_active &&
+      sortedStmRows.some((r) => Boolean(r.field_fixed_effects))
+  );
+  const isIpwActive = fieldBalance === 'ipw_equal' || quantedaStm.field_balance === 'ipw_equal';
 
   const isCampMode = contrastMode === 'camp';
   const leftLabel = isCampMode
@@ -285,7 +301,14 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
             {corpusScope === 'core_publishers' && (
               <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 font-mono text-[10px] text-emerald-300 font-bold inline-flex items-center gap-1">
                 <ShieldCheck className="w-3 h-3" />
-                Core Book Publishers (POD / GRIN / Unmapped Excluded)
+                Core Book Publishers
+              </span>
+            )}
+            {isIpwActive && (
+              <span className="px-2 py-0.5 rounded bg-neoliberal/15 border border-neoliberal/40 font-mono text-[10px] text-neoliberal font-bold inline-flex items-center gap-1">
+                <Scale className="w-3 h-3" />
+                Equal 8-Field IPW (12.5% / Industry
+                {quantedaStm.kish_effective_n ? ` · n_eff=${quantedaStm.kish_effective_n.toLocaleString()}` : ''})
               </span>
             )}
           </div>
@@ -293,10 +316,10 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
             <span>Dunning&apos;s Log-Likelihood Keyness (G²) Butterfly &amp; 12-Topic STM Regression Table</span>
             <InfoTooltip
               title="What are Keyness (G²) and STM?"
-              content="Keyness (G²) compares two groups of books like a tug-of-war to spot the single most distinctive words of each camp. STM (Structural Topic Model) runs regressions to prove whether publisher type or the 55-year timeline statistically drives each topic — optionally controlling for Archival Tier Fixed Effects (γ₁, γ₂, γ₃)."
+              content="Keyness (G²) compares two groups of books like a tug-of-war to spot the single most distinctive words of each camp. STM (Structural Topic Model) runs regressions to prove whether publisher type or the 55-year timeline statistically drives each topic — with optional IPW 8-Field Equalization, Tier Fixed Effects (γ₁–γ₃), and Field Fixed Effects (δ₁–δ₇)."
             />
           </h2>
-          {(onSelectTier || onSelectCorpusScope) && (
+          {(onSelectTier || onSelectCorpusScope || onSelectFieldBalance) && (
             <div className="flex flex-wrap items-center gap-2 mt-2 font-mono text-[10px]">
               {onSelectCorpusScope && (
                 <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-obsidian-950 border border-white/10">
@@ -324,6 +347,36 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
                     )}
                   >
                     All DNB
+                  </button>
+                </div>
+              )}
+
+              {onSelectFieldBalance && (
+                <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-obsidian-950 border border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => onSelectFieldBalance('ipw_equal')}
+                    className={clsx(
+                      'px-2 py-0.5 rounded transition-colors cursor-pointer inline-flex items-center gap-1',
+                      fieldBalance === 'ipw_equal'
+                        ? 'bg-neoliberal text-obsidian-950 font-bold'
+                        : 'text-parchment-300 hover:text-parchment-100'
+                    )}
+                  >
+                    <Scale className="w-3 h-3" />
+                    <span>Equal 8-Field (IPW)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectFieldBalance('raw')}
+                    className={clsx(
+                      'px-2 py-0.5 rounded transition-colors cursor-pointer',
+                      fieldBalance === 'raw'
+                        ? 'bg-white/15 text-parchment-50 font-bold'
+                        : 'text-parchment-300 hover:text-parchment-100'
+                    )}
+                  >
+                    Raw Fields
                   </button>
                 </div>
               )}
@@ -704,51 +757,82 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
             <div className="flex flex-wrap items-center gap-2 mb-0.5">
               <Table2 className="w-3.5 h-3.5 text-neoliberal" />
               <span className="font-mono text-[10px] uppercase tracking-widest text-neoliberal font-bold">
-                {hasTierFE
-                  ? 'Structural Topic Model Covariate Regressions · stm::estimateEffect(1:12 ~ IsSecular + TimeNorm + TierFE)'
-                  : 'Structural Topic Model Covariate Regressions · stm::estimateEffect(1:12 ~ IsSecular + TimeNorm)'}
+                Structural Topic Model ({isIpwActive ? 'Kish IPW-WLS' : 'OLS'}) · stm::estimateEffect(1:12 ~ IsSecular + TimeNorm
+                {hasTierFE ? ' + TierFE' : ''}
+                {hasFieldFE ? ' + FieldFE' : ''})
               </span>
               {hasTierFE && (
                 <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 font-mono text-[9px] text-emerald-300 font-bold">
-                  TIER FIXED EFFECTS γ₁, γ₂, γ₃ ACTIVE
+                  TIER FE γ₁–γ₃
+                </span>
+              )}
+              {hasFieldFE && (
+                <span className="px-1.5 py-0.5 rounded bg-neoliberal/15 border border-neoliberal/40 font-mono text-[9px] text-neoliberal font-bold">
+                  8-FIELD FE δ₁–δ₇ ACTIVE
                 </span>
               )}
             </div>
             <h3 className="font-serif text-base sm:text-lg font-bold text-parchment-50">
-              12-Topic Partial Effects: Publisher Ownership (β₁), 55-Year Shift (β₂){hasTierFE ? ' & Archival Tier Controls (γ₁–γ₃)' : ''}
+              12-Topic Partial Effects: Ownership (β₁), 55-Year Shift (β₂)
+              {hasTierFE ? ', Tier FE (γ₁–γ₃)' : ''}
+              {hasFieldFE ? ' & 8-Field Industry Controls (δ₁–δ₇)' : ''}
             </h3>
             <p className="text-[11px] text-parchment-300 mt-0.5">
-              OLS regression across <strong className="text-parchment-100">D = {totalDocs.toLocaleString()}</strong> passages:{' '}
+              {isIpwActive ? 'Equal-Field IPW-WLS regression' : 'OLS regression'} across{' '}
+              <strong className="text-parchment-100">D = {totalDocs.toLocaleString()}</strong> passages:{' '}
               <code className="text-emerald-300">
-                {hasTierFE
-                  ? 'θ_(d,k) = β₀ + β₁·IsSecular_d + β₂·((Year_d − 1970)/55) + γ₁·Tier1 + γ₂·Tier2 + γ₃·Tier3 + ε_(d,k)'
-                  : 'θ_(d,k) = β₀ + β₁·IsSecular_d + β₂·((Year_d − 1970)/55) + ε_(d,k)'}
+                θ_(d,k) = β₀ + β₁·IsSecular + β₂·TimeNorm
+                {hasTierFE ? ' + γ₁·T1 + γ₂·T2 + γ₃·T3' : ''}
+                {hasFieldFE ? ' + Σ δ_f·Field_f' : ''} + ε_(d,k)
               </code>{' '}
-              {hasTierFE
+              {hasFieldFE
+                ? '— compares books strictly within the SAME industry/DDC field AND the SAME archival tier.'
+                : hasTierFE
                 ? '— absorbs digitization & text-length differences (Tier 4 MARC21 = reference) so β₁ & β₂ remain strictly unbiased.'
                 : '— isolating pure institutional ownership effects net of year and pure 1970→2025 shifts net of ownership.'}
             </p>
           </div>
 
-          {/* Sort Controls + Tier Fixed Effects Toggle */}
+          {/* Sort Controls + Tier FE + Field FE Toggles */}
           <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
             {activeTier === 'all' && onToggleTierFixedEffects && (
               <InfoTooltip
                 title="Tier Fixed Effects Bias Control (γ₁, γ₂, γ₃)"
-                content="Adds 3 control variables for Tier 1 (Full Books), Tier 2 (TOCs), and Tier 3 (Blurbs) relative to Tier 4 (MARC21). Proves whether publisher ownership (β₁) and the 1970→2025 trend (β₂) still hold after stripping out digitization & length bias."
+                content="Adds 3 control variables for Tier 1 (Full Books), Tier 2 (TOCs), and Tier 3 (Blurbs) relative to Tier 4 (MARC21) so β₁ and β₂ are immune to digitization/length skew."
               >
                 <button
                   type="button"
                   onClick={() => onToggleTierFixedEffects(!tierFixedEffects)}
                   className={clsx(
                     'px-2.5 py-1.5 rounded-lg border inline-flex items-center gap-1.5 transition-all cursor-pointer',
-                    tierFixedEffects
+                    tierFixedEffects || fieldFixedEffects
                       ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold'
                       : 'bg-obsidian-900 border-white/15 text-parchment-300 hover:border-white/30 hover:text-parchment-100'
                   )}
                 >
                   <SlidersHorizontal className="w-3 h-3" />
-                  <span>Tier FE (γ₁–γ₃): {tierFixedEffects ? 'ON' : 'OFF'}</span>
+                  <span>Tier FE (γ₁–γ₃): {tierFixedEffects || fieldFixedEffects ? 'ON' : 'OFF'}</span>
+                </button>
+              </InfoTooltip>
+            )}
+
+            {activeTier === 'all' && onToggleFieldFixedEffects && (
+              <InfoTooltip
+                title="8-Field / Industry Fixed Effects (δ₁–δ₇)"
+                content="Adds 7 discipline control variables across all 8 DDC industries (ref: Religion/Theology DDC 200) so publisher ownership (β₁) and 1970→2025 trends (β₂) are estimated strictly within the SAME field/industry (Medicine vs. Medicine, Sociology vs. Sociology, etc.)."
+              >
+                <button
+                  type="button"
+                  onClick={() => onToggleFieldFixedEffects(!fieldFixedEffects)}
+                  className={clsx(
+                    'px-2.5 py-1.5 rounded-lg border inline-flex items-center gap-1.5 transition-all cursor-pointer',
+                    fieldFixedEffects
+                      ? 'bg-neoliberal/20 border-neoliberal text-neoliberal font-bold'
+                      : 'bg-obsidian-900 border-white/15 text-parchment-300 hover:border-white/30 hover:text-parchment-100'
+                  )}
+                >
+                  <Scale className="w-3 h-3" />
+                  <span>+ Field FE (δ₁–δ₇): {fieldFixedEffects ? 'ON' : 'OFF'}</span>
                 </button>
               </InfoTooltip>
             )}
@@ -852,6 +936,17 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
                       </InfoTooltip>
                     </th>
                   </>
+                )}
+                {hasFieldFE && (
+                  <th className="py-2.5 px-2.5 text-right text-neoliberal">
+                    <InfoTooltip
+                      title="8-Field / Industry Fixed Effects (δ₁–δ₇ vs. Religion/Theology DDC 200)"
+                      content="Shows the largest industry shift controlled for in this topic; hover any pill to inspect all 7 DDC field fixed effects (Philosophy/Psych, Social/Pol/Edu, Law/Econ/Biz, Medicine, STEM/Tech, Literature/Arts, History/Geog)."
+                      showIcon
+                    >
+                      <span>δ₁–δ₇ Fields</span>
+                    </InfoTooltip>
+                  </th>
                 )}
               </tr>
             </thead>
@@ -1011,6 +1106,42 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
                         {renderFeCell(row.tier_fixed_effects?.tier2_fe)}
                         {renderFeCell(row.tier_fixed_effects?.tier3_fe)}
                       </>
+                    )}
+
+                    {/* Optional 8-Field / Industry Fixed Effects Summary Column (δ₁–δ₇ vs. Religion/Theology) */}
+                    {hasFieldFE && (
+                      <td className="py-2.5 px-2.5 text-right font-mono text-[10px] whitespace-nowrap">
+                        {row.field_fixed_effects ? (
+                          (() => {
+                            const entries = Object.entries(row.field_fixed_effects);
+                            const topEntry = [...entries].sort(
+                              (a, b) => Math.abs(b[1].effect_pct) - Math.abs(a[1].effect_pct)
+                            )[0];
+                            const shortName = (id: string) =>
+                              quantedaStm?.field_definitions?.find((f) => f.id === id)?.short_label || id;
+                            const tooltipSummary = entries
+                              .map(
+                                ([fid, val]) =>
+                                  `${shortName(fid)}: ${val.effect_pct >= 0 ? '+' : ''}${val.effect_pct.toFixed(1)}% (t=${val.t_stat.toFixed(1)})`
+                              )
+                              .join(' · ');
+                            return (
+                              <InfoTooltip
+                                title="All 7 Industry Fixed Effects (vs. Religion & Theology DDC 200)"
+                                content={tooltipSummary}
+                              >
+                                <span className="inline-block px-1.5 py-0.5 rounded bg-neoliberal/15 border border-neoliberal/35 text-neoliberal font-bold tabular-nums cursor-help">
+                                  {topEntry
+                                    ? `${shortName(topEntry[0]).split(' ')[0]} ${topEntry[1].effect_pct >= 0 ? '+' : ''}${topEntry[1].effect_pct.toFixed(1)}%`
+                                    : '7 Fields ✓'}
+                                </span>
+                              </InfoTooltip>
+                            );
+                          })()
+                        ) : (
+                          <span className="text-parchment-400">—</span>
+                        )}
+                      </td>
                     )}
                   </tr>
                 );

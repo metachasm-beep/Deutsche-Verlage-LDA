@@ -14,10 +14,15 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 import lda_pipeline
-from scripts.quanteda_stm_analytics import (
-    classify_publisher_camp_clean,
-    compute_dunning_g2_keyness,
+from app.domain.ideological_taxonomy import classify_publisher_camp_clean
+from app.domain.field_classification import (
+    CANONICAL_FIELD_IDS,
+    FIELD_DEFINITIONS,
+    FIELD_ID_TO_IDX,
+    classify_ddc_macro_field,
+    compute_ipw_field_weights,
 )
+from scripts.quanteda_stm_analytics import compute_dunning_g2_keyness
 
 FULL_TEXT_LAYERS = {
     "dnb_oa_fullbook",
@@ -91,17 +96,18 @@ def _solve_streaming_stm_ols(
     n_obs: int,
     topic_labels: list[str],
     include_tier_fe: bool = False,
+    include_field_fe: bool = False,
 ) -> list[dict]:
     """
-    Exact closed-form OLS from streaming sufficient statistics:
-      - Standard (3 params): theta = b0 + b1*IsSecular + b2*TimeNorm
-      - Tier-FE  (6 params): theta = b0 + b1*IsSecular + b2*TimeNorm + g1*Tier1 + g2*Tier2 + g3*Tier3
-        (Tier 4 MARC21 is reference baseline).
+    Exact closed-form OLS / Kish-adjusted WLS from streaming sufficient statistics:
+      - Standard (3 params):      theta = b0 + b1*IsSecular + b2*TimeNorm
+      - Tier-FE  (6 params):      + g1*Tier1 + g2*Tier2 + g3*Tier3 (ref: Tier 4)
+      - Tier+Field FE (13 params): + d1..d7*Field1..7 (ref: Religion & Theology DDC 200)
     """
     p = xtx.shape[0]
     if n_obs < p + 12:
         return []
-    df = max(1, n_obs - p)
+    df = max(1, int(round(n_obs)) - p)
     try:
         xtx_inv = np.linalg.inv(xtx)
     except np.linalg.LinAlgError:
@@ -158,8 +164,95 @@ def _solve_streaming_stm_ols(
                 }
             row["tier_fixed_effects"] = fe
 
+        if include_field_fe and p >= 13:
+            ffe = {}
+            for offset_i, fid in enumerate(CANONICAL_FIELD_IDS[1:]):
+                f_idx = 6 + offset_i
+                d_pct = float(b[f_idx] * 100.0)
+                d_se = float(se[f_idx] * 100.0)
+                d_t = d_pct / max(1e-9, d_se)
+                d_p = float(2.0 * stats.t.sf(abs(d_t), df=df))
+                ffe[fid] = {
+                    "effect_pct": round(d_pct, 2),
+                    "t_stat": round(d_t, 1),
+                    "significant": bool(d_p < 0.05),
+                }
+            row["field_fixed_effects"] = ffe
+
         rows.append(row)
     return rows
+
+
+def _solve_ipw_wls_from_cells(
+    cell_stats: list[tuple[float, np.ndarray, np.ndarray, np.ndarray, int]],
+    topic_labels: list[str],
+    include_tier_fe: bool = False,
+    include_field_fe: bool = False,
+) -> tuple[list[dict], int]:
+    """
+    Computes exact Kish-adjusted Weighted Least Squares (WLS) STM from per-cell
+    sufficient statistics [(weight, xtx, xty, yty, n_cell), ...].
+    """
+    valid_cells = [(w, xtx, xty, yty, n_c) for (w, xtx, xty, yty, n_c) in cell_stats if w > 0 and n_c > 0]
+    if not valid_cells:
+        return [], 0
+    w1 = sum(w * n_c for (w, _, _, _, n_c) in valid_cells)
+    w2 = sum((w * w) * n_c for (w, _, _, _, n_c) in valid_cells)
+    if w1 <= 0 or w2 <= 0:
+        return [], 0
+    n_eff = (w1 * w1) / w2
+    alpha = w1 / w2  # scales sum(alpha * w_i) == n_eff
+
+    p = valid_cells[0][1].shape[0]
+    K = valid_cells[0][2].shape[1]
+    xtx_w = np.zeros((p, p), dtype=np.float64)
+    xty_w = np.zeros((p, K), dtype=np.float64)
+    yty_w = np.zeros(K, dtype=np.float64)
+    for w, xtx, xty, yty, _ in valid_cells:
+        sw = alpha * w
+        xtx_w += sw * xtx
+        xty_w += sw * xty
+        yty_w += sw * yty
+
+    rows = _solve_streaming_stm_ols(
+        xtx_w,
+        xty_w,
+        yty_w,
+        int(round(n_eff)),
+        topic_labels,
+        include_tier_fe=include_tier_fe,
+        include_field_fe=include_field_fe,
+    )
+    return rows, int(round(n_eff))
+
+
+def _weighted_counter_merge(counters_with_weights: list[tuple[float, Counter]]) -> Counter:
+    out = Counter()
+    for w, ctr in counters_with_weights:
+        if w <= 0 or not ctr:
+            continue
+        for tok, cnt in ctr.items():
+            out[tok] += w * cnt
+    # Convert to positive ints (scaled slightly if needed) so Dunning G2 contingency math stays exact
+    return Counter({k: max(1, int(round(v))) for k, v in out.items() if v >= 0.5})
+
+
+def _make_field_cell(K: int):
+    return {
+        "topic_mass_sum": np.zeros(K, dtype=np.float64),
+        "topic_scored_n": 0,
+        "decade_topic_mass": defaultdict(lambda: np.zeros(K, dtype=np.float64)),
+        "decade_topic_n": Counter(),
+        "keyword_counts": Counter(),
+        "sec_tok": Counter(),
+        "conf_tok": Counter(),
+        "post2000_tok": Counter(),
+        "pre2000_tok": Counter(),
+        "xtx_13": np.zeros((13, 13), dtype=np.float64),
+        "xty_13": np.zeros((13, K), dtype=np.float64),
+        "yty": np.zeros(K, dtype=np.float64),
+        "stm_n": 0,
+    }
 
 
 def _make_tier_accumulator(K: int):
@@ -188,15 +281,23 @@ def _make_tier_accumulator(K: int):
         "stm_n": 0,
         "sample_docs": [],
         "sample_seen": set(),
+        # 8-Field / DDC census & per-field sufficient statistics
+        "field_passages": Counter(),
+        "field_words": Counter(),
+        "field_cells": {fid: _make_field_cell(K) for fid in CANONICAL_FIELD_IDS},
     }
 
 
 def _make_pooled_fe_accumulator(K: int):
     return {
-        "xtx": np.zeros((6, 6), dtype=np.float64),
-        "xty": np.zeros((6, K), dtype=np.float64),
-        "yty": np.zeros(K, dtype=np.float64),
-        "stm_n": 0,
+        "xtx_6": np.zeros((6, 6), dtype=np.float64),
+        "xty_6": np.zeros((6, K), dtype=np.float64),
+        "yty_6": np.zeros(K, dtype=np.float64),
+        "stm_n_6": 0,
+        "xtx_13": np.zeros((13, 13), dtype=np.float64),
+        "xty_13": np.zeros((13, K), dtype=np.float64),
+        "yty_13": np.zeros(K, dtype=np.float64),
+        "stm_n_13": 0,
         "sec_tok": Counter(),
         "conf_tok": Counter(),
         "post2000_tok": Counter(),
@@ -290,6 +391,9 @@ def main():
         "german", "english", "press", "university", "springer", "gruyter", "herder", "suhrkamp",
         "beck", "fischer", "rowohlt", "transcript", "vandenhoeck", "mohr", "kohlhammer", "kösel",
         "patmos", "gütersloher", "alibri", "patienten", "medicine", "code", "klinik", "klinische",
+        "iqwig", "dossierbewertung", "produktrabattgruppe", "rabattgruppe", "universitätsbibliothek",
+        "ocr", "suco", "prep", "rel", "juv", "cora", "sci", "std", "version", "tabelle",
+        "taxonomy", "classification", "collection",
     }
 
     tiers = ["tier1", "tier2", "tier3", "tier4"]
@@ -298,15 +402,18 @@ def main():
     acc = {sc: {tr: _make_tier_accumulator(K) for tr in tiers} for sc in scopes}
     pooled_fe = {sc: _make_pooled_fe_accumulator(K) for sc in scopes}
     excluded_audit = Counter()
+    title_field_cache = {}
 
-    # Fast representative strides (core_publishers uses denser stride since it's ~2M focused rows!)
     STRIDE_ALL = {"tier1": 8, "tier2": 3, "tier3": 5, "tier4": 60}
     STRIDE_CORE = {"tier1": 4, "tier2": 2, "tier3": 2, "tier4": 15}
     seen_all = {tr: 0 for tr in tiers}
     seen_core = {tr: 0 for tr in tiers}
 
     parquet_files = sorted(glob.glob(os.path.join(ROOT_DIR, "data", "parquet", "dnb_corpus_part*.parquet")))
-    print(f"Scanning all {len(parquet_files)} Parquet shards across BOTH All-DNB & Core-Publishers cohorts + Tier Fixed Effects...", flush=True)
+    print(
+        f"Scanning all {len(parquet_files)} Parquet shards across BOTH scopes + 8 DDC Macro-Fields + IPW + Tier/Field FE...",
+        flush=True,
+    )
 
     for s_idx, sp in enumerate(parquet_files, 1):
         tbl = pq.read_table(sp, columns=["title", "author", "date", "decade", "publisher", "corpus_layer", "word_count", "text"])
@@ -359,10 +466,21 @@ def main():
                     dec = f"{yr_val // 10 * 10}s"
             valid_dec = dec if dec in ("1970s", "1980s", "1990s", "2000s", "2010s", "2020s") else None
 
+            # Classify every passage into 1 of the 8 canonical DDC Macro-Fields (book-title cached for Tier 1 speed)
+            if tr == "tier1" and bt:
+                field_id = title_field_cache.get(bt)
+                if field_id is None:
+                    field_id = classify_ddc_macro_field(tl, txt_raw[:500])
+                    title_field_cache[bt] = field_id
+            else:
+                field_id = classify_ddc_macro_field(tl, txt_raw[:420])
+
             # Update exact counts for all_dnb
             st_all = acc["all_dnb"][tr]
             st_all["passages"] += 1
             st_all["total_words"] += wc
+            st_all["field_passages"][field_id] += 1
+            st_all["field_words"][field_id] += wc
             if bt:
                 st_all["unique_titles"].add(bt)
             if is_sec_all > 0.5:
@@ -381,11 +499,13 @@ def main():
             else:
                 pooled_fe["all_dnb"]["confessional_docs"] += 1
 
-            # Update exact counts for core_publishers (strictly verified German book publishers!)
+            # Update exact counts for core_publishers
             if is_core:
                 st_core = acc["core_publishers"][tr]
                 st_core["passages"] += 1
                 st_core["total_words"] += wc
+                st_core["field_passages"][field_id] += 1
+                st_core["field_words"][field_id] += wc
                 if bt:
                     st_core["unique_titles"].add(bt)
                 if is_sec_core > 0.5:
@@ -401,7 +521,6 @@ def main():
                 else:
                     pooled_fe["core_publishers"]["confessional_docs"] += 1
 
-            # Determine whether this row should be tokenized for all_dnb and/or core_publishers
             take_all = (seen_all[tr] % STRIDE_ALL[tr] == 0)
             seen_all[tr] += 1
             take_core = False
@@ -456,6 +575,7 @@ def main():
             i_t1 = 1.0 if tr == "tier1" else 0.0
             i_t2 = 1.0 if tr == "tier2" else 0.0
             i_t3 = 1.0 if tr == "tier3" else 0.0
+            f_idx = FIELD_ID_TO_IDX.get(field_id, -1)
 
             def _record_scored(sc_name: str, is_sec_val: float):
                 st = acc[sc_name][tr]
@@ -478,10 +598,10 @@ def main():
                     st["stm_n"] += 1
 
                     x6 = np.array([1.0, is_sec_val, t_norm, i_t1, i_t2, i_t3], dtype=np.float64)
-                    pf["xtx"] += np.outer(x6, x6)
-                    pf["xty"] += np.outer(x6, theta)
-                    pf["yty"] += theta * theta
-                    pf["stm_n"] += 1
+                    pf["xtx_6"] += np.outer(x6, x6)
+                    pf["xty_6"] += np.outer(x6, theta)
+                    pf["yty_6"] += theta * theta
+                    pf["stm_n_6"] += 1
 
                 if is_sec_val > 0.5:
                     st["sec_tok"].update(doc_tok_sample)
@@ -497,6 +617,46 @@ def main():
                     else:
                         st["pre2000_tok"].update(doc_tok_sample)
                         pf["pre2000_tok"].update(doc_tok_sample)
+
+                # Record per-field cell sufficient stats (for exact 1-pass IPW & Field Fixed Effects!)
+                if f_idx >= 0:
+                    fc = st["field_cells"][field_id]
+                    fc["topic_mass_sum"] += theta
+                    fc["topic_scored_n"] += 1
+                    if matched_kw_hits:
+                        fc["keyword_counts"].update(matched_kw_hits)
+                    if valid_dec:
+                        fc["decade_topic_mass"][valid_dec] += theta
+                        fc["decade_topic_n"][valid_dec] += 1
+                    if is_sec_val > 0.5:
+                        fc["sec_tok"].update(doc_tok_sample)
+                    else:
+                        fc["conf_tok"].update(doc_tok_sample)
+                    if valid_yr:
+                        if yr_val >= 2000:
+                            fc["post2000_tok"].update(doc_tok_sample)
+                        else:
+                            fc["pre2000_tok"].update(doc_tok_sample)
+                        x13 = np.zeros(13, dtype=np.float64)
+                        x13[0] = 1.0
+                        x13[1] = is_sec_val
+                        x13[2] = t_norm
+                        x13[3] = i_t1
+                        x13[4] = i_t2
+                        x13[5] = i_t3
+                        if f_idx > 0:
+                            x13[5 + f_idx] = 1.0
+                        outer_x = np.outer(x13, x13)
+                        outer_xy = np.outer(x13, theta)
+                        yy = theta * theta
+                        fc["xtx_13"] += outer_x
+                        fc["xty_13"] += outer_xy
+                        fc["yty"] += yy
+                        fc["stm_n"] += 1
+                        pf["xtx_13"] += outer_x
+                        pf["xty_13"] += outer_xy
+                        pf["yty_13"] += yy
+                        pf["stm_n_13"] += 1
 
                 if len(st["sample_docs"]) < 60 and bt and bt not in st["sample_seen"] and pub_raw and len(tl) >= 8:
                     st["sample_seen"].add(bt)
@@ -515,6 +675,7 @@ def main():
                         "corpus_layer": lay,
                         "provenance_tier": tr,
                         "publisher_camp": clean_camp,
+                        "ddc_field": field_id,
                         "probability": max(35.0, min(96.0, round(dom_prob * 2.2, 1))),
                         "topic_id": dom_k,
                         "snippet": lda_pipeline._clean_marc_control_chars(txt_raw[:360]) + ("..." if len(txt_raw) > 360 else ""),
@@ -531,13 +692,40 @@ def main():
             if take_core:
                 _record_scored("core_publishers", is_sec_core)
 
-        if s_idx % 25 == 0 or s_idx == len(parquet_files):
+        if s_idx % 10 == 0 or s_idx == len(parquet_files):
             print(f"  Processed shard {s_idx}/{len(parquet_files)} ({time.time() - t0:.1f}s)...", flush=True)
+
+    def _compute_convergence(vecs_map: dict[str, np.ndarray]) -> dict:
+        conv = {}
+        for ta in tiers:
+            conv[ta] = {}
+            va = vecs_map[ta]
+            for tb in tiers:
+                vb = vecs_map[tb]
+                cos = float(np.dot(va, vb) / max(1e-12, np.linalg.norm(va) * np.linalg.norm(vb)))
+                rho, pval = stats.spearmanr(va, vb)
+                conv[ta][tb] = {
+                    "cosine": round(cos, 4),
+                    "spearman_rho": round(float(rho), 4) if not np.isnan(rho) else 0.0,
+                    "p_value": round(float(pval), 5) if not np.isnan(pval) else 1.0,
+                }
+        return conv
 
     def _build_scope_payload(sc_name: str) -> dict:
         total_w = sum(acc[sc_name][tr]["total_words"] for tr in tiers) or 1
         tiers_out = {}
         prev_vecs = {}
+        ipw_prev_vecs = {}
+        field_matrix = {}
+
+        pooled_ipw_cells_3 = []
+        pooled_ipw_cells_6 = []
+        pooled_ipw_cells_13 = []
+        pooled_ipw_sec_tok = []
+        pooled_ipw_conf_tok = []
+        pooled_ipw_post_tok = []
+        pooled_ipw_pre_tok = []
+        scope_label = "Core Verified Book Publishers" if sc_name == "core_publishers" else "All DNB Catalog"
 
         for tr in tiers:
             st = acc[sc_name][tr]
@@ -578,13 +766,114 @@ def main():
                         "passages": int(st["publisher_counts"][p]),
                     })
 
-            print(f"  [{sc_name} | {tr}] Keyness G2 + STM (scored={n_scored:,}, stm_n={st['stm_n']:,})...", flush=True)
+            # Exact 8-field distribution & clipped IPW weights for this tier
+            ipw_weights = compute_ipw_field_weights(st["field_passages"], clip_min=0.20, clip_max=5.00)
+            classified_total = sum(int(st["field_passages"].get(f, 0)) for f in CANONICAL_FIELD_IDS)
+            other_cnt = int(st["field_passages"].get("general_other", 0))
+            all_t_passages = max(1, int(st["passages"]))
+            field_dist_rows = {}
+            for fid in CANONICAL_FIELD_IDS:
+                fcnt = int(st["field_passages"].get(fid, 0))
+                raw_pct_all = round((fcnt / all_t_passages) * 100.0, 2)
+                raw_pct_cls = round((fcnt / max(1, classified_total)) * 100.0, 2)
+                field_dist_rows[fid] = {
+                    "passages": fcnt,
+                    "words": int(st["field_words"].get(fid, 0)),
+                    "raw_pct": raw_pct_all,
+                    "classified_share_pct": raw_pct_cls,
+                    "target_equal_pct": 12.5,
+                    "ipw_weight": ipw_weights.get(fid, 0.0),
+                }
+            field_dist_summary = {
+                "classified_passages": classified_total,
+                "classified_pct": round((classified_total / all_t_passages) * 100.0, 2),
+                "general_other_passages": other_cnt,
+                "general_other_pct": round((other_cnt / all_t_passages) * 100.0, 2),
+                "fields": field_dist_rows,
+            }
+            field_matrix[tr] = field_dist_summary
+
+            # Compute IPW Field-Equalized topic prevalence, regime shares, decade breakdown, keywords, Keyness & WLS STM
+            ipw_topic_sum = np.zeros(K, dtype=np.float64)
+            ipw_w_tot = 0.0
+            ipw_dec_mass = {d: np.zeros(K, dtype=np.float64) for d in ("1970s", "1980s", "1990s", "2000s", "2010s", "2020s")}
+            ipw_dec_w = Counter()
+            ipw_kw_ctr = Counter()
+            tier_wls_cells = []
+            tier_ipw_sec = []
+            tier_ipw_conf = []
+            tier_ipw_post = []
+            tier_ipw_pre = []
+
+            for fid in CANONICAL_FIELD_IDS:
+                fc = st["field_cells"][fid]
+                wf = float(ipw_weights.get(fid, 0.0))
+                if wf <= 0 or fc["topic_scored_n"] <= 0:
+                    continue
+                ipw_topic_sum += wf * fc["topic_mass_sum"]
+                ipw_w_tot += wf * fc["topic_scored_n"]
+                for dec in ipw_dec_mass:
+                    dn_f = fc["decade_topic_n"].get(dec, 0)
+                    if dn_f > 0:
+                        ipw_dec_mass[dec] += wf * fc["decade_topic_mass"][dec]
+                        ipw_dec_w[dec] += wf * dn_f
+                for kw_w, kw_c in fc["keyword_counts"].items():
+                    ipw_kw_ctr[kw_w] += wf * kw_c
+
+                tier_ipw_sec.append((wf, fc["sec_tok"]))
+                tier_ipw_conf.append((wf, fc["conf_tok"]))
+                tier_ipw_post.append((wf, fc["post2000_tok"]))
+                tier_ipw_pre.append((wf, fc["pre2000_tok"]))
+
+                pooled_ipw_sec_tok.append((wf, fc["sec_tok"]))
+                pooled_ipw_conf_tok.append((wf, fc["conf_tok"]))
+                pooled_ipw_post_tok.append((wf, fc["post2000_tok"]))
+                pooled_ipw_pre_tok.append((wf, fc["pre2000_tok"]))
+
+                if fc["stm_n"] > 0:
+                    tier_wls_cells.append((wf, fc["xtx_13"][:3, :3], fc["xty_13"][:3, :], fc["yty"], fc["stm_n"]))
+                    pooled_ipw_cells_3.append((wf, fc["xtx_13"][:3, :3], fc["xty_13"][:3, :], fc["yty"], fc["stm_n"]))
+                    pooled_ipw_cells_6.append((wf, fc["xtx_13"][:6, :6], fc["xty_13"][:6, :], fc["yty"], fc["stm_n"]))
+                    pooled_ipw_cells_13.append((wf, fc["xtx_13"], fc["xty_13"], fc["yty"], fc["stm_n"]))
+
+            if ipw_w_tot > 0:
+                ipw_prev = (ipw_topic_sum / ipw_w_tot) * 100.0
+                ipw_prev = (ipw_prev / max(1e-9, ipw_prev.sum())) * 100.0
+            else:
+                ipw_prev = prev_vec.copy()
+            ipw_prev_vecs[tr] = ipw_prev
+
+            ipw_reg_totals = {"Traditional": 0.0, "Neoliberal": 0.0, "Critical": 0.0}
+            for k_idx, pct in enumerate(ipw_prev):
+                ipw_reg_totals[topic_regime_map[k_idx]] += float(pct)
+
+            ipw_dec_bd = {}
+            for dec in ("1970s", "1980s", "1990s", "2000s", "2010s", "2020s"):
+                dw_tot = ipw_dec_w.get(dec, 0.0)
+                if dw_tot > 0:
+                    dv = (ipw_dec_mass[dec] / dw_tot) * 100.0
+                    dv = (dv / max(1e-9, dv.sum())) * 100.0
+                    ipw_dec_bd[dec] = {f"Topic {k + 1}": round(float(dv[k]), 2) for k in range(K)}
+                else:
+                    ipw_dec_bd[dec] = {f"Topic {k + 1}": round(float(ipw_prev[k]), 2) for k in range(K)}
+
+            print(f"  [{sc_name} | {tr}] Raw + IPW Field-Equalized Keyness G2 & STM (n={n_scored:,})...", flush=True)
             keyness_camp = compute_dunning_g2_keyness(st["sec_tok"], st["conf_tok"], min_total_freq=15, top_n=20)
             keyness_time = compute_dunning_g2_keyness(st["post2000_tok"], st["pre2000_tok"], min_total_freq=15, top_n=20)
             stm_rows = _solve_streaming_stm_ols(st["xtx"], st["xty"], st["yty"], st["stm_n"], stm_topic_labels, include_tier_fe=False)
 
+            ipw_keyness_camp = compute_dunning_g2_keyness(
+                _weighted_counter_merge(tier_ipw_sec), _weighted_counter_merge(tier_ipw_conf), min_total_freq=15, top_n=20
+            )
+            ipw_keyness_time = compute_dunning_g2_keyness(
+                _weighted_counter_merge(tier_ipw_post), _weighted_counter_merge(tier_ipw_pre), min_total_freq=15, top_n=20
+            )
+            ipw_stm_rows, ipw_neff = _solve_ipw_wls_from_cells(tier_wls_cells, stm_topic_labels, include_tier_fe=False)
+
             kw_tot = float(sum(st["keyword_counts"].values())) or 1.0
-            kw_rates = {w: round((cnt / kw_tot) * 10000.0, 4) for w, cnt in st["keyword_counts"].most_common(600)}
+            kw_rates = {w: round((cnt / kw_tot) * 10000.0, 4) for w, cnt in st["keyword_counts"].most_common(450)}
+            ipw_kw_tot = float(sum(ipw_kw_ctr.values())) or 1.0
+            ipw_kw_rates = {w: round((cnt / ipw_kw_tot) * 10000.0, 4) for w, cnt in ipw_kw_ctr.most_common(450)}
 
             tiers_out[tr] = {
                 **meta,
@@ -599,18 +888,26 @@ def main():
                 "other_excluded_docs": int(st["other_excluded_docs"]),
                 "sampled_docs_scored": int(st["topic_scored_n"]),
                 "stm_regression_n": int(st["stm_n"]),
+                "ipw_effective_n": int(ipw_neff),
                 "regime_shares": {k: round(v, 1) for k, v in reg_totals.items()},
+                "ipw_regime_shares": {k: round(v, 1) for k, v in ipw_reg_totals.items()},
                 "topic_prevalence": [round(float(x), 2) for x in prev_vec],
+                "ipw_topic_prevalence": [round(float(x), 2) for x in ipw_prev],
                 "decade_counts": {d: int(st["decade_counts"].get(d, 0)) for d in ("1970s", "1980s", "1990s", "2000s", "2010s", "2020s")},
                 "decade_breakdown": dec_bd,
+                "ipw_decade_breakdown": ipw_dec_bd,
                 "publisher_counts": {p: int(c) for p, c in st["publisher_counts"].most_common(25)},
                 "publisher_archetypes": pub_matrix[:20],
                 "keyword_rates_per_10k": kw_rates,
+                "ipw_keyword_rates_per_10k": ipw_kw_rates,
+                "field_distribution": field_dist_summary,
                 "quanteda_stm": {
                     "corpus_scope": sc_name,
                     "provenance_tier": tr,
+                    "field_balance": "raw",
                     "tier_label": meta["label"],
                     "tier_fixed_effects_active": False,
+                    "field_fixed_effects_active": False,
                     "total_documents": int(st["passages"]),
                     "secular_documents": int(st["secular_docs"]),
                     "confessional_documents": int(st["confessional_docs"]),
@@ -618,34 +915,76 @@ def main():
                     "keyness_2000_2025_vs_1970_1999": keyness_time,
                     "stm_covariate_regressions": stm_rows,
                 },
+                "ipw_quanteda_stm": {
+                    "corpus_scope": sc_name,
+                    "provenance_tier": tr,
+                    "field_balance": "ipw_equal",
+                    "tier_label": f"{meta['label']} · Field-Equalized (1/8 IPW)",
+                    "tier_fixed_effects_active": False,
+                    "field_fixed_effects_active": False,
+                    "kish_effective_n": int(ipw_neff),
+                    "total_documents": int(st["passages"]),
+                    "secular_documents": int(st["secular_docs"]),
+                    "confessional_documents": int(st["confessional_docs"]),
+                    "keyness_secular_vs_confessional": ipw_keyness_camp,
+                    "keyness_2000_2025_vs_1970_1999": ipw_keyness_time,
+                    "stm_covariate_regressions": ipw_stm_rows,
+                },
                 "sample_docs": st["sample_docs"],
             }
 
-        # Pooled Tier Fixed Effects STM + Pooled Keyness for this scope
+        # Pooled Unweighted + Field-Equalized (IPW 1/8) + Tier FE + Tier+Field FE STM regressions
         pf = pooled_fe[sc_name]
-        print(f"  [{sc_name} | ALL + TIER FIXED EFFECTS] Computing 6-covariate STM (n={pf['stm_n']:,})...", flush=True)
-        pooled_stm_fe = _solve_streaming_stm_ols(
-            pf["xtx"], pf["xty"], pf["yty"], pf["stm_n"], stm_topic_labels, include_tier_fe=True
-        )
+        print(f"  [{sc_name} | POOLED] Computing Base, Tier-FE, Tier+Field-FE, and IPW WLS STMs...", flush=True)
         pooled_stm_base = _solve_streaming_stm_ols(
-            pf["xtx"][:3, :3], pf["xty"][:3, :], pf["yty"], pf["stm_n"], stm_topic_labels, include_tier_fe=False
+            pf["xtx_6"][:3, :3], pf["xty_6"][:3, :], pf["yty_6"], pf["stm_n_6"], stm_topic_labels,
+            include_tier_fe=False, include_field_fe=False,
         )
+        pooled_stm_tier_fe = _solve_streaming_stm_ols(
+            pf["xtx_6"], pf["xty_6"], pf["yty_6"], pf["stm_n_6"], stm_topic_labels,
+            include_tier_fe=True, include_field_fe=False,
+        )
+        pooled_stm_tier_field_fe = _solve_streaming_stm_ols(
+            pf["xtx_13"], pf["xty_13"], pf["yty_13"], pf["stm_n_13"], stm_topic_labels,
+            include_tier_fe=True, include_field_fe=True,
+        )
+        pooled_ipw_stm_base, ipw_neff_base = _solve_ipw_wls_from_cells(
+            pooled_ipw_cells_3, stm_topic_labels, include_tier_fe=False, include_field_fe=False
+        )
+        pooled_ipw_stm_tier_fe, ipw_neff_tfe = _solve_ipw_wls_from_cells(
+            pooled_ipw_cells_6, stm_topic_labels, include_tier_fe=True, include_field_fe=False
+        )
+        pooled_ipw_stm_tier_field_fe, ipw_neff_tffe = _solve_ipw_wls_from_cells(
+            pooled_ipw_cells_13, stm_topic_labels, include_tier_fe=True, include_field_fe=True
+        )
+
         pooled_keyness_camp = compute_dunning_g2_keyness(pf["sec_tok"], pf["conf_tok"], min_total_freq=20, top_n=20)
         pooled_keyness_time = compute_dunning_g2_keyness(pf["post2000_tok"], pf["pre2000_tok"], min_total_freq=20, top_n=20)
+        pooled_ipw_keyness_camp = compute_dunning_g2_keyness(
+            _weighted_counter_merge(pooled_ipw_sec_tok), _weighted_counter_merge(pooled_ipw_conf_tok), min_total_freq=20, top_n=20
+        )
+        pooled_ipw_keyness_time = compute_dunning_g2_keyness(
+            _weighted_counter_merge(pooled_ipw_post_tok), _weighted_counter_merge(pooled_ipw_pre_tok), min_total_freq=20, top_n=20
+        )
 
-        conv = {}
-        for ta in tiers:
-            conv[ta] = {}
-            va = prev_vecs[ta]
-            for tb in tiers:
-                vb = prev_vecs[tb]
-                cos = float(np.dot(va, vb) / max(1e-12, np.linalg.norm(va) * np.linalg.norm(vb)))
-                rho, pval = stats.spearmanr(va, vb)
-                conv[ta][tb] = {
-                    "cosine": round(cos, 4),
-                    "spearman_rho": round(float(rho), 4) if not np.isnan(rho) else 0.0,
-                    "p_value": round(float(pval), 5) if not np.isnan(pval) else 1.0,
-                }
+        def _pack_pooled(stm_rows, k_camp, k_time, fbal, tfe_on, ffe_on, label_suffix, neff=None):
+            d_out = {
+                "corpus_scope": sc_name,
+                "provenance_tier": "all",
+                "field_balance": fbal,
+                "tier_label": f"All 4 Tiers ({scope_label}) · {label_suffix}",
+                "tier_fixed_effects_active": tfe_on,
+                "field_fixed_effects_active": ffe_on,
+                "total_documents": int(pf["total_docs"]),
+                "secular_documents": int(pf["secular_docs"]),
+                "confessional_documents": int(pf["confessional_docs"]),
+                "keyness_secular_vs_confessional": k_camp,
+                "keyness_2000_2025_vs_1970_1999": k_time,
+                "stm_covariate_regressions": stm_rows,
+            }
+            if neff is not None:
+                d_out["kish_effective_n"] = int(neff)
+            return d_out
 
         return {
             "scope_id": sc_name,
@@ -654,32 +993,28 @@ def main():
             "confessional_documents": int(pf["confessional_docs"]),
             "total_unique_works_sum": int(sum(tiers_out[t]["unique_works"] for t in tiers)),
             "total_words": int(total_w),
+            "field_matrix": field_matrix,
             "tiers": tiers_out,
-            "cross_tier_convergence": conv,
-            "pooled_quanteda_stm_base": {
-                "corpus_scope": sc_name,
-                "provenance_tier": "all",
-                "tier_label": f"All 4 Tiers Pooled ({'Core Verified Book Publishers' if sc_name == 'core_publishers' else 'All DNB Catalog'})",
-                "tier_fixed_effects_active": False,
-                "total_documents": int(pf["total_docs"]),
-                "secular_documents": int(pf["secular_docs"]),
-                "confessional_documents": int(pf["confessional_docs"]),
-                "keyness_secular_vs_confessional": pooled_keyness_camp,
-                "keyness_2000_2025_vs_1970_1999": pooled_keyness_time,
-                "stm_covariate_regressions": pooled_stm_base,
-            },
-            "pooled_quanteda_stm_tier_fe": {
-                "corpus_scope": sc_name,
-                "provenance_tier": "all",
-                "tier_label": f"All 4 Tiers + Tier Fixed Effects γ₁,γ₂,γ₃ ({'Core Verified Book Publishers' if sc_name == 'core_publishers' else 'All DNB Catalog'})",
-                "tier_fixed_effects_active": True,
-                "total_documents": int(pf["total_docs"]),
-                "secular_documents": int(pf["secular_docs"]),
-                "confessional_documents": int(pf["confessional_docs"]),
-                "keyness_secular_vs_confessional": pooled_keyness_camp,
-                "keyness_2000_2025_vs_1970_1999": pooled_keyness_time,
-                "stm_covariate_regressions": pooled_stm_fe,
-            },
+            "cross_tier_convergence": _compute_convergence(prev_vecs),
+            "ipw_cross_tier_convergence": _compute_convergence(ipw_prev_vecs),
+            "pooled_quanteda_stm_base": _pack_pooled(
+                pooled_stm_base, pooled_keyness_camp, pooled_keyness_time, "raw", False, False, "Raw Unweighted"
+            ),
+            "pooled_quanteda_stm_tier_fe": _pack_pooled(
+                pooled_stm_tier_fe, pooled_keyness_camp, pooled_keyness_time, "raw", True, False, "Tier Fixed Effects γ₁–γ₃"
+            ),
+            "pooled_quanteda_stm_tier_field_fe": _pack_pooled(
+                pooled_stm_tier_field_fe, pooled_keyness_camp, pooled_keyness_time, "raw", True, True, "Tier FE γ₁–γ₃ + Field FE δ₁–δ₇"
+            ),
+            "pooled_quanteda_stm_ipw_base": _pack_pooled(
+                pooled_ipw_stm_base, pooled_ipw_keyness_camp, pooled_ipw_keyness_time, "ipw_equal", False, False, "Field-Equalized (1/8 IPW)", ipw_neff_base
+            ),
+            "pooled_quanteda_stm_ipw_tier_fe": _pack_pooled(
+                pooled_ipw_stm_tier_fe, pooled_ipw_keyness_camp, pooled_ipw_keyness_time, "ipw_equal", True, False, "Field-Equalized (1/8 IPW) + Tier FE γ₁–γ₃", ipw_neff_tfe
+            ),
+            "pooled_quanteda_stm_ipw_tier_field_fe": _pack_pooled(
+                pooled_ipw_stm_tier_field_fe, pooled_ipw_keyness_camp, pooled_ipw_keyness_time, "ipw_equal", True, True, "Field-Equalized (1/8 IPW) + Tier FE + Field FE", ipw_neff_tffe
+            ),
         }
 
     all_dnb_payload = _build_scope_payload("all_dnb")
@@ -688,12 +1023,11 @@ def main():
     report = {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "total_shards_audited": len(parquet_files),
+        "field_definitions": FIELD_DEFINITIONS,
         "excluded_noise_audit": {k: int(v) for k, v in excluded_audit.most_common()},
         "total_excluded_nonbook_or_unmapped": int(sum(excluded_audit.values())),
-        # Backward-compatible top-level keys (default to all_dnb)
         "tiers": all_dnb_payload["tiers"],
         "cross_tier_convergence": all_dnb_payload["cross_tier_convergence"],
-        # Full dual-scope structure (all_dnb vs core_publishers + Tier Fixed Effects STM)
         "scopes": {
             "all_dnb": all_dnb_payload,
             "core_publishers": core_payload,
@@ -702,22 +1036,24 @@ def main():
 
     out_path = os.path.join(ROOT_DIR, "app", "provenance_tiers_report.json")
     with open(out_path, "w", encoding="utf-8") as out_f:
-        json.dump(report, out_f, indent=2, ensure_ascii=False)
+        json.dump(report, out_f, separators=(",", ":"), ensure_ascii=False)
 
     size_kb = os.path.getsize(out_path) / 1024.0
     print(f"\nDONE in {time.time() - t0:.1f}s! Exported {out_path} ({size_kb:.1f} KB)", flush=True)
-    print(f"Excluded non-book/POD/unmapped rows in core_publishers: {report['total_excluded_nonbook_or_unmapped']:,}", flush=True)
     for sc in scopes:
         sp = report["scopes"][sc]
-        print(f"\n=== SCOPE: {sc} ({sp['total_passages']:,} passages | Sec={sp['secular_documents']:,} vs Conf={sp['confessional_documents']:,}) ===", flush=True)
+        print(f"\n=== SCOPE: {sc} ({sp['total_passages']:,} passages) ===", flush=True)
+        print("  Raw T1 conv:", sp["cross_tier_convergence"]["tier1"], flush=True)
+        print("  IPW T1 conv:", sp["ipw_cross_tier_convergence"]["tier1"], flush=True)
         for tr in tiers:
             td = sp["tiers"][tr]
-            g2t = td["quanteda_stm"]["keyness_secular_vs_confessional"]["top_target_keyness"]
-            g2r = td["quanteda_stm"]["keyness_secular_vs_confessional"]["top_reference_keyness"]
+            fd = td["field_distribution"]
+            top_f = max(fd["fields"].items(), key=lambda kv: kv[1]["raw_pct"])
+            low_f = min(fd["fields"].items(), key=lambda kv: kv[1]["raw_pct"])
             print(
-                f"  [{tr}] works={td['unique_works']:,} | passages={td['passages']:,} | words={td['total_words']:,} "
-                f"| Sec={td['secular_documents']/(max(1,td['passages']))*100:.1f}% | regime={td['regime_shares']} "
-                f"| G2(+/-)={g2t[0]['feature'] if g2t else '-'}/{g2r[0]['feature'] if g2r else '-'}",
+                f"  [{tr}] classified={fd['classified_pct']:.1f}% | top={top_f[0]}({top_f[1]['raw_pct']}%, w={top_f[1]['ipw_weight']}x) "
+                f"| low={low_f[0]}({low_f[1]['raw_pct']}%, w={low_f[1]['ipw_weight']}x) "
+                f"| raw_reg={td['regime_shares']} -> ipw_reg={td['ipw_regime_shares']}",
                 flush=True,
             )
 
