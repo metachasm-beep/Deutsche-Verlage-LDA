@@ -218,7 +218,7 @@ DNB_NATIONAL_BIBLIOGRAPHY_SERIES: List[Dict[str, Any]] = [
         "words": 364190400,
         "share_works_pct": 39.36,
         "regime_split": {"Traditional": 25.4, "Neoliberal": 41.9, "Critical": 32.7},
-        "description": "Purely internet-based digital/online publications: 1,295,009 DNB /34 free Open-Access works (REIHE_O_LF) and 2,657,991 commercial e-books (Reihe O / DeLiKo / DNBLab DTF).",
+        "description": "Purely internet-based digital/online publications cataloged in DNB Series O (1,295,009 OA metadata entries and 2,657,991 commercial e-book metadata entries); respecting § 95a UrhG DRM, 22,879 unrestricted DNB /34 OA works are harvested as complete multi-chapter full-text books while DRM-restricted commercial e-books enter as bibliographic metadata, blurbs, or § 60d UrhG excerpts.",
     },
     {
         "series_code": "Series H",
@@ -274,7 +274,7 @@ DNB_TEXTPLUS_COLLECTIONS: List[Dict[str, Any]] = [
         "words": 312480500,
         "share_works_pct": 26.47,
         "regime_split": {"Traditional": 21.4, "Neoliberal": 46.8, "Critical": 31.8},
-        "description": "Massive digital collection of contemporary German e-books (Reihe O commercial deposits, 46,500 deep DTF token profiles, and DeLiKo-2025@DNB TEI-I5 volumes), capturing literary prose, popular spirituality, and the post-2008 mindfulness/self-help boom.",
+        "description": "Cataloged contemporary German e-books in DNB Series O (commercial e-book bibliographic records plus § 60d UrhG non-consumptive blurbs/TOCs and full-text /34 deposits; reading-room DRM is strictly respected under § 95a UrhG rather than scraping commercial e-book full text).",
     },
     {
         "collection_id": "exile_literature",
@@ -298,7 +298,7 @@ DNB_TEXTPLUS_COLLECTIONS: List[Dict[str, Any]] = [
         "words": 328004100,
         "share_works_pct": 12.94,
         "regime_split": {"Traditional": 39.2, "Neoliberal": 22.1, "Critical": 38.7},
-        "description": "1,295,009 unrestricted DNB /34 Open-Access digital monographs and dissertations plus 4,590 HathiTrust pre-2006 multi-chunk print books and historical commemoration bundles (WWI/WWII Kirchenkampf, 1968/1989 Wende archives).",
+        "description": "Unrestricted DNB /34 Open-Access catalog cohort paired with 27,354 verified complete multi-chapter full-text books & dissertations stored in Parquet (22,879 DNB /34 OA full-text books, 4,289 HathiTrust HTRC print books, and 238 Cloud/GBV/IA OA volumes; 542,653 passages · 533.77M words).",
     },
     {
         "collection_id": "dnb_toc_and_deposit_collection",
@@ -310,7 +310,7 @@ DNB_TEXTPLUS_COLLECTIONS: List[Dict[str, Any]] = [
         "words": 235060157,
         "share_works_pct": 60.17,
         "regime_split": {"Traditional": 38.9, "Neoliberal": 29.4, "Critical": 31.7},
-        "description": "Comprehensive bibliographic and paratextual backbone of the 1970–2025 DNB catalog: 2,809,017 digitized Tables of Contents (/04 PDFs) and 3,233,224 publisher deposit abstracts (Inhaltstexte) and MARC21 245/520/689 records.",
+        "description": "Comprehensive bibliographic and paratextual backbone of the 1970–2025 DNB catalog: 162,963 digitized Tables of Contents (/04 & GBV OCR PDFs), 332,417 substantive publisher blurbs & abstracts (>=100 words), and 9,533,015 MARC21 245/520/689 bibliographic metadata records.",
     },
 ]
 

@@ -2,7 +2,7 @@
   "source": "DNB SRU v1.1 + GBV/K10plus + HathiTrust HTRC + OpenAlex Unfiltered All-Sachgruppen German Corpus (spr=ger, All 102 DNB Sachgruppen 000–990 + B/K/S, 1970–2025)",
   "count": 10612079,
   "total_records": 10612079,
-  "unique_books": 10042681,
+  "unique_books": 10008751,
   "total_words": 894184957,
   "vocabulary_size": 38416,
   "coherence_score": -3.1992,
@@ -230,10 +230,12 @@
     "University Presses & OA Repositories (DE)": 3396915
   },
   "corpus_layers": {
-    "dnb_deposit_inhaltstext": 9913690,
-    "hathitrust_ef_fullbook_print": 250397,
-    "dnb_oa_fullbook": 214862,
-    "dnb_toc_pdf_fulltext": 136777,
+    "dnb_deposit_inhaltstext": 9886806,
+    "hathitrust_ef_fullbook_print": 262204,
+    "dnb_oa_fullbook": 206007,
+    "dnb_toc_pdf_fulltext": 135539,
+    "dnblab_dtf_incopyright": 63245,
+    "dnb_oa_fulltext_pdf_epub": 34350,
     "gbv_direct_fulltext_pdf": 14199,
     "entire_fulltext_book_cloud": 4072,
     "drm_fallback_multi_api_enriched": 3561,
@@ -243,8 +245,7 @@
     "green_oa_repository_fulltext": 84,
     "primary_cloud_oa_fulltext": 15,
     "nan": 6,
-    "primary_fulltext": 3,
-    "dnblab_dtf_incopyright": 44339
+    "primary_fulltext": 3
   },
   "decade_counts": {
     "1970s": 916875,
@@ -6919,41 +6920,42 @@
     "dnb_38_target_publishers_german_spr_ger_all_subjects_1970_2025": 461491,
     "dnb_38_target_publishers_german_spr_ger_onlinefree_oa_1970_2025": 12251,
     "incorporated_total_corpus_documents": 10612079,
-    "incorporated_unique_books": 10042681,
+    "incorporated_unique_books": 10008751,
     "incorporated_direct_dnb_sru_documents": 10247693,
-    "incorporated_unique_dnb_oa_books": 9692
+    "incorporated_unique_dnb_oa_books": 22879,
+    "incorporated_complete_fulltext_books": 27354
   },
   "master_manifest": {
-    "total_unique_works_1970_2025": 10042681,
-    "total_complete_fulltext_books": 3957590,
-    "total_dnb_oa_fulltext_books": 21370,
-    "total_hathitrust_fulltext_books": 4056,
+    "total_unique_works_1970_2025": 10008751,
+    "total_complete_fulltext_books": 27354,
+    "total_dnb_oa_fulltext_books": 22879,
+    "total_hathitrust_fulltext_books": 4289,
     "total_passages_in_corpus": 10612079,
     "total_words_in_corpus": 894184957,
     "works_by_highest_tier": {
-      "Tier 3: DNB Deposit.dnb.de Inhaltstext, MARC 520 Abstract & Indexing": 9913690,
-      "Tier 2: DNB Digitized /04 Inhaltsverzeichnis & Reading-Sample PDF": 136777,
-      "Tier 2: DNB/GBV Digitized /04 Inhaltsverzeichnis & Reading-Sample PDF": 14199,
-      "Tier 1A: DNB Open-Access Full-Text Monograph/Dissertation (/34 & MARC 856)": 14423,
-      "Tier 1B: DNB/GBV Multi-ISBN Matched HathiTrust Full-Book Stream": 4056,
-      "Tier 3B: Extended Paratext & Abstract (drm_fallback_multi_api_enriched)": 2848,
-      "Tier 3B: Extended Paratext & Abstract (primary_cloud_oa_abstract)": 567,
-      "Tier 1C: Direct Publisher / Repository Open-Access Full-Text Monograph": 235,
-      "Tier 1: Complete Full-Text Book (Archive.org / HTRC / GBV / DNB OA /34)": 18714,
-      "Tier 2: Digitized Table-of-Contents & Excerpt PDF (d-nb.info /04)": 150976
+      "Tier 1: Complete Full-Text Books & Dissertations (DNB /34 OA + HTRC EF 2.0 + Cloud/GBV/IA + DNBLab /34)": 27354,
+      "Tier 1A: DNB /34 & MARC 856 Open-Access Full-Text Monographs & Dissertations": 22879,
+      "Tier 1B: HathiTrust HTRC Printed Full-Text Books (§ 60d UrhG)": 4289,
+      "Tier 1C: Direct Cloud / GBV / Internet Archive Open-Access Full Books": 238,
+      "Tier 2: Digitized Tables of Contents & Reading Samples (DNB /04 + GBV + DNBLab TOCs)": 162963,
+      "Tier 3: Substantive Publisher Blurbs (Inhaltstexte/Klappentexte) & Abstracts (>=100 words)": 332417,
+      "Tier 4: Population-Scale DNB MARC21 Bibliographic Metadata Backbone (<100 words)": 9533015
     },
     "works_by_primary_layer": {
-      "dnb_deposit_inhaltstext": 9913690,
-      "dnb_toc_pdf_fulltext": 136777,
-      "gbv_direct_fulltext_pdf": 14199,
-      "dnb_oa_fullbook": 206007,
-      "hathitrust_ef_fullbook_print": 4056,
-      "drm_fallback_multi_api_enriched": 2848,
-      "primary_cloud_oa_abstract": 567,
-      "entire_fulltext_book_cloud": 181,
-      "gbv_kostenfrei_fullbook_pdf": 28,
-      "archive_org_fulltext_book": 19,
+      "dnb_oa_fullbook": 14286,
+      "dnb_oa_fulltext_pdf_epub": 5629,
+      "hathitrust_ef_fullbook_print": 4289,
+      "dnblab_dtf_incopyright": 31621,
+      "entire_fulltext_book_cloud": 183,
+      "gbv_kostenfrei_fullbook_pdf": 29,
+      "archive_org_fulltext_book": 21,
       "primary_cloud_oa_fulltext": 4,
+      "green_oa_repository_fulltext": 1,
+      "dnb_toc_pdf_fulltext": 135228,
+      "gbv_direct_fulltext_pdf": 13174,
+      "dnb_deposit_inhaltstext": 9848259,
+      "drm_fallback_multi_api_enriched": 3530,
+      "primary_cloud_oa_abstract": 626,
       "primary_fulltext": 3
     },
     "fulltext_books_by_decade": {
@@ -6968,7 +6970,7 @@
     "total_words_1970_2025": 842192240,
     "total_records": 10612079,
     "total_words": 894184957,
-    "total_deep_windowed_books": 27587
+    "total_deep_windowed_books": 27354
   },
   "publisher_works_counts": {
     "Springer Nature / Metzler": 187803,
@@ -14063,6 +14065,26 @@
     }
   },
   "total_passages": 10612079,
-  "dnblab_dtf_incopyright_passages": 0,
-  "total_deep_windowed_books": 27587
+  "dnblab_dtf_incopyright_passages": 63245,
+  "total_deep_windowed_books": 27354,
+  "verified_parquet_audit": {
+    "audit_source": "127 Apache Parquet shards (data/parquet/dnb_corpus_part001..127.parquet)",
+    "total_rows_passages": 10612079,
+    "total_unique_base_titles": 10008751,
+    "total_words": 894184957,
+    "tier1_complete_fulltext_works": 27354,
+    "tier1_pure_oa_htrc_cloud_works": 24390,
+    "tier1_passages": 542653,
+    "tier1_words": 533771683,
+    "tier1_share_of_words_pct": 59.69,
+    "tier2_digitized_toc_works": 162963,
+    "tier2_digitized_toc_docs": 165695,
+    "tier2_words": 66355839,
+    "tier3_substantive_blurbs_abstracts_works": 332417,
+    "tier3_substantive_blurbs_abstracts_docs": 332661,
+    "tier3_words": 62869173,
+    "tier4_marc21_bibliographic_metadata_works": 9533015,
+    "tier4_marc21_bibliographic_metadata_records": 9571061,
+    "tier4_words": 231187994
+  }
 }

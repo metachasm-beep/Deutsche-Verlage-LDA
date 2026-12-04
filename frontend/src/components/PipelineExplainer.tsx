@@ -75,12 +75,12 @@ const PIPELINE_STAGES = [
     accent: 'text-traditional',
     borderAccent: 'border-traditional/40',
     bgAccent: 'bg-traditional/10',
-    formula: 'D = 10,612,079 Passages (100% Modeled) · 10,042,681 Works · 3,957,590 Full Works · 894.18M Words · 127 Shards',
+    formula: 'D = 10,612,079 Passages (100% Modeled) · 10,008,751 Unique Works · 27,354 Complete Full-Text Books · 894.18M Words · 127 Shards',
     summary:
       'Ingests and models 100% of the official DNB OpenData MARC21-XML Bulk Dump (Packages 1–5, 40.10M total records scanned · 10,042,681 German works · 10,612,079 passages) across all 4 Complete-Works Pathways & Cython CountVectorizer + Sparse Online Variational Bayes Posterior Fusion.',
     details: [
       'Combines MARC21 Tag 245$a/$b (Title/Subtitle), Tag 264$b/$c (Imprint/Year across 713,838 raw imprint strings / 109 canonical publishers), Tag 520$a (Abstract), Tags 650/689$a (GND Subject Headings), and Tag 856$u (/04/text TOCs, /34 OA & Reihe O EPUBs/PDFs, services.dnb.de/deposit.dnb.de Inhaltstexte) across all 102 DNB Sachgruppen.',
-      'Stratified across 10,042,681 unique German works (1970–2025): 3,957,590 DNB /34 & HTRC full-work monographs (1,295,009 REIHE_O_LF free /34 books + 2,657,991 Reihe O commercial /34 e-books + 4,590 HTRC/Cloud books, incl. 27,587 multi-chapter windowed books · 542,630 passages), 2,809,017 DNB /04 TOC monographs (166,290 deep OCRs), and 3,276,074 deposit/Reihe A/B works.',
+      'Verified across 127 Parquet shards (10,008,751 deduplicated base titles · 10,612,079 passages · 894.18M words): Tier 1 holds 27,354 complete multi-chapter full-text books & dissertations (542,653 passages · 533.77M words = 59.7% of all words: 22,879 DNB /34 OA books, 4,289 HTRC § 60d print books, 238 Cloud/GBV/IA OA books); Tier 2 holds 162,963 digitized /04 & GBV Tables of Contents (165,695 docs · 66.36M words); Tier 3 holds 332,417 substantive publisher blurbs & abstracts (>=100w · 62.87M words); and Tier 4 provides the 9,533,015-work DNB MARC21 bibliographic backbone (<100w · 231.19M words, strictly respecting § 95a UrhG DRM on commercial Reihe O e-books).',
       'Stored in 127 Zstd-19 Apache Parquet shards (data/parquet/ · 1,668.09 MB compressed) with 100% of all 10,612,079 passages fused into the Online Variational Bayes posterior (models/dnb_federated_online_lda.model).',
     ],
   },
@@ -321,15 +321,16 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
   }, [isTraining]);
 
   const totalRecords = summary?.total_records || summary?.count || 10612079;
-  const uniqueBooks = summary?.master_manifest?.total_unique_works_1970_2025 || summary?.unique_books || 10042681;
-  const totalFullBooks = summary?.master_manifest?.total_complete_fulltext_books || 3957590;
+  const uniqueBooks = summary?.master_manifest?.total_unique_works_1970_2025 || summary?.unique_books || 10008751;
+  const totalFullBooks = summary?.master_manifest?.total_complete_fulltext_books || 27354;
   const totalWords = summary?.total_words || 894184957;
   const corpusLayers: Record<string, number> = summary?.corpus_layers || {
-    dnb_deposit_inhaltstext: 9886768,
-    dnb_oa_fullbook: 277721,
-    hathitrust_ef_fullbook_print: 252855,
-    dnb_toc_pdf_fulltext: 136211,
-    dnblab_dtf_incopyright: 46500,
+    dnb_deposit_inhaltstext: 9886806,
+    hathitrust_ef_fullbook_print: 262204,
+    dnb_oa_fullbook: 206007,
+    dnb_toc_pdf_fulltext: 135539,
+    dnblab_dtf_incopyright: 63245,
+    dnb_oa_fulltext_pdf_epub: 34350,
     gbv_direct_fulltext_pdf: 14199,
     entire_fulltext_book_cloud: 4072,
     drm_fallback_multi_api_enriched: 3561,
@@ -338,22 +339,24 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
     archive_org_fulltext_book: 502,
     green_oa_repository_fulltext: 84,
     primary_cloud_oa_fulltext: 15,
-    primary_fulltext: 9,
+    primary_fulltext: 3,
   };
   const layerLengthStats: Record<string, any> = summary?.document_length_distribution?.by_layer || {};
   const primaryWorksByLayer: Record<string, number> = summary?.master_manifest?.works_by_primary_layer || {
-    dnb_oa_fullbook: 3953000,
-    dnb_toc_pdf_fulltext: 2809017,
-    dnb_deposit_inhaltstext: 3215909,
-    dnblab_dtf_incopyright: 46500,
-    gbv_direct_fulltext_pdf: 12488,
-    hathitrust_ef_fullbook_print: 4312,
-    drm_fallback_multi_api_enriched: 2813,
-    primary_cloud_oa_abstract: 567,
-    entire_fulltext_book_cloud: 181,
-    gbv_kostenfrei_fullbook_pdf: 28,
-    archive_org_fulltext_book: 20,
+    dnb_oa_fullbook: 14286,
+    dnb_oa_fulltext_pdf_epub: 5629,
+    hathitrust_ef_fullbook_print: 4289,
+    dnblab_dtf_incopyright: 31621,
+    entire_fulltext_book_cloud: 183,
+    gbv_kostenfrei_fullbook_pdf: 29,
+    archive_org_fulltext_book: 21,
     primary_cloud_oa_fulltext: 4,
+    green_oa_repository_fulltext: 1,
+    dnb_toc_pdf_fulltext: 135228,
+    gbv_direct_fulltext_pdf: 13174,
+    dnb_deposit_inhaltstext: 9848259,
+    drm_fallback_multi_api_enriched: 3530,
+    primary_cloud_oa_abstract: 626,
     primary_fulltext: 3,
   };
   const fullBooksByDecade: Record<string, number> = summary?.master_manifest?.fulltext_books_by_decade || {
@@ -1194,32 +1197,32 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
               </div>
               <div className="space-y-1.5 text-[11px] font-mono">
                 <div className="flex justify-between py-1 border-b border-white/[0.05]">
-                  <span className="text-emerald-300">Tier 1A · DNB /34 & MARC 856 Digital Full Books</span>
-                  <span className="text-parchment-50 font-bold">3,953,000 works (39.36% · 21,370 deep-windowed)</span>
+                  <span className="text-emerald-300">Tier 1A · DNB /34 OA Full-Text Books &amp; Dissertations</span>
+                  <span className="text-parchment-50 font-bold">22,879 works (274,917 passages · 266.76M w)</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-white/[0.05]">
-                  <span className="text-sky-300">Tier 1B · HathiTrust HTRC Printed Full Books</span>
-                  <span className="text-parchment-50 font-bold">4,312 works (252,855 chapters)</span>
+                  <span className="text-sky-300">Tier 1B · HathiTrust HTRC Printed Full Books (§ 60d)</span>
+                  <span className="text-parchment-50 font-bold">4,289 works (262,204 passages · 261.55M w)</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-white/[0.05]">
-                  <span className="text-emerald-400">Tier 1C/D · DNBLab DTF In-Copyright & Cloud OA Full Books</span>
-                  <span className="text-parchment-50 font-bold">46,736 works (2,161 deep-windowed DTF)</span>
+                  <span className="text-emerald-400">Tier 1C · OpenAlex / GBV Kostenfrei / Archive.org OA Books</span>
+                  <span className="text-parchment-50 font-bold">238 works (5,532 passages · 5.46M w)</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-white/[0.05]">
-                  <span className="text-traditional">Tier 2A · DNB /04 Inhaltsverzeichnis (TOC) Monographs</span>
-                  <span className="text-parchment-50 font-bold">2,809,017 works (27.97%)</span>
+                  <span className="text-traditional">Tier 2A · DNB /04 Digitized TOC PDFs &amp; Reading Samples</span>
+                  <span className="text-parchment-50 font-bold">135,228 works (135,539 docs · 51.79M w)</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-white/[0.05]">
-                  <span className="text-rose-300">Tier 2B · GBV / K10plus Digitized TOC PDFs</span>
-                  <span className="text-parchment-50 font-bold">12,488 primary (14,199 passages)</span>
+                  <span className="text-rose-300">Tier 2B · GBV K10plus &amp; DNBLab Digitized TOCs</span>
+                  <span className="text-parchment-50 font-bold">16,580 works (17,605 docs · 14.57M w)</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-white/[0.05]">
-                  <span className="text-neoliberal">Tier 3A · DNB deposit.dnb.de Inhaltstexte & Catalog Works</span>
-                  <span className="text-parchment-50 font-bold">3,213,748 primary (9,886,768 passages)</span>
+                  <span className="text-neoliberal">Tier 3 · Substantive Blurbs (Inhaltstexte/Klappentexte) &amp; Abstracts (≥100w)</span>
+                  <span className="text-parchment-50 font-bold">332,417 works (332,661 docs · 62.87M w)</span>
                 </div>
                 <div className="flex justify-between py-1">
-                  <span className="text-critical">Tier 3B/C · Multi-API Enriched & OpenAlex Abstracts</span>
-                  <span className="text-parchment-50 font-bold">3,380 primary (4,188 passages)</span>
+                  <span className="text-critical">Tier 4 · DNB MARC21 Bibliographic Metadata Backbone (&lt;100w)</span>
+                  <span className="text-parchment-50 font-bold">9,533,015 works (9,571,061 records · 231.19M w)</span>
                 </div>
               </div>
             </div>
@@ -1507,7 +1510,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
             tokens_remaining: 894184957,
             retention_pct: 100.0,
             dropped_count: 0,
-            rule: 'Wave-12 Full-DNB Corpus (10,042,681 Works · 10,612,079 Passages · 3,957,590 Full Books)',
+            rule: 'Audited 127-Shard Parquet Corpus (10,008,751 Unique Works · 10,612,079 Passages · 27,354 Complete Full-Text Books)',
             sample_pruned: [],
           },
           {

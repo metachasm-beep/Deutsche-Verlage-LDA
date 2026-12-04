@@ -11,7 +11,7 @@ A single distinct book title (`10,042,681` unique works in the `1970–2025` DNB
 _Avoid_: document (ambiguous between work and passage), record, item
 
 **Corpus Passage**:
-A single modeled text unit (`10,612,079` passages across 127 Zstd-19 Apache Parquet shards) — either a 1,000-word sliding chapter window from a multi-chapter book (`27,587` deep-windowed books yielding `596,985` chapters) or a single-unit work deposit.
+A single modeled text unit (`10,612,079` passages across 127 Zstd-19 Apache Parquet shards) — either a ~1,000-word sliding chapter window from a complete full-text book (`27,354` verified full-text books yielding `542,653` passages · `533.77M` words) or a single-unit TOC/blurb/MARC21 catalog record (`10,069,426` rows).
 _Avoid_: row, chunk, doc
 
 **Corpus Layer**:
