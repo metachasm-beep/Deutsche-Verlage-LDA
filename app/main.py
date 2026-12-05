@@ -298,6 +298,198 @@ def _publisher_matches_filter(pub_name: str, selected_pubs: list) -> bool:
     return publisher_matches_imprint_filter(pub_name, selected_pubs)
 
 
+_DEFAULT_BOOST_WORDS_LIST: list[str] = list(dict.fromkeys(w.strip().lower() for w in config.RELIGIOUS_VOICE_KEYWORDS if w.strip()))
+_CUSTOM_BOOST_WORDS_CACHE: Optional[list[str]] = None
+
+
+def _get_boost_words_storage_path() -> str:
+    if os.environ.get("VERCEL"):
+        return "/tmp/custom_boost_words.json"
+    return os.path.join(config.BASE_DIR, "app", "custom_boost_words.json")
+
+
+def _classify_boost_word_regime(word: str) -> str:
+    w = (word or "").strip().lower()
+    if w in config.ARCHETYPE_LEXICONS.get("Traditional / Ecclesiastical", set()):
+        return "Traditional / Ecclesiastical"
+    if w in config.ARCHETYPE_LEXICONS.get("Neoliberal / Self-Optimization", set()):
+        return "Neoliberal / Self-Optimization"
+    if w in config.ARCHETYPE_LEXICONS.get("Critical / Secular-Humanist", set()):
+        return "Critical / Secular-Humanist"
+    return "Custom / General"
+
+
+def _compute_boost_regime_counts(words: list[str]) -> dict:
+    counts = {
+        "Traditional / Ecclesiastical": 0,
+        "Neoliberal / Self-Optimization": 0,
+        "Critical / Secular-Humanist": 0,
+        "Custom / General": 0,
+    }
+    for w in words:
+        counts[_classify_boost_word_regime(w)] += 1
+    return counts
+
+
+def _load_active_boost_words() -> list[str]:
+    global _CUSTOM_BOOST_WORDS_CACHE
+    if _CUSTOM_BOOST_WORDS_CACHE is not None:
+        return list(_CUSTOM_BOOST_WORDS_CACHE)
+    storage_path = _get_boost_words_storage_path()
+    if os.path.exists(storage_path):
+        try:
+            import json
+            with open(storage_path, "r", encoding="utf-8") as bf:
+                loaded = json.load(bf)
+                if isinstance(loaded, list):
+                    cleaned = list(dict.fromkeys(str(w).strip().lower() for w in loaded if str(w).strip()))
+                    _CUSTOM_BOOST_WORDS_CACHE = cleaned
+                    lda_pipeline.RELIGIOUS_KEYWORDS_SET = set(cleaned)
+                    return list(cleaned)
+        except Exception:
+            pass
+    _CUSTOM_BOOST_WORDS_CACHE = list(_DEFAULT_BOOST_WORDS_LIST)
+    lda_pipeline.RELIGIOUS_KEYWORDS_SET = set(_CUSTOM_BOOST_WORDS_CACHE)
+    return list(_CUSTOM_BOOST_WORDS_CACHE)
+
+
+def _save_active_boost_words(words: list[str], remove_file: bool = False) -> list[str]:
+    global _CUSTOM_BOOST_WORDS_CACHE
+    cleaned = list(dict.fromkeys(str(w).strip().lower() for w in words if str(w).strip()))
+    _CUSTOM_BOOST_WORDS_CACHE = cleaned
+    lda_pipeline.RELIGIOUS_KEYWORDS_SET = set(cleaned)
+    storage_path = _get_boost_words_storage_path()
+    try:
+        if remove_file:
+            if os.path.exists(storage_path):
+                os.remove(storage_path)
+        else:
+            import json
+            with open(storage_path, "w", encoding="utf-8") as bf:
+                json.dump(cleaned, bf, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+    return list(cleaned)
+
+
+def _apply_active_boost_words_to_payload(payload: dict, active_mode: str) -> dict:
+    """
+    Injects live Paradigm-2 2x Domain Salience Boost Signifiers (`RELIGIOUS_VOICE_KEYWORDS`)
+    into `/api/topics` responses and modulates posterior lemma weights P(w | z_k) live
+    whenever the user adds or deletes signifiers (active in Unsupervised, Seeded & sLDA;
+    strictly disabled in Pure Unseeded LDA).
+    """
+    active_boost = _load_active_boost_words()
+    default_set = set(_DEFAULT_BOOST_WORDS_LIST)
+    active_set = set(active_boost)
+    added_words = [w for w in active_boost if w not in default_set]
+    removed_words = [w for w in _DEFAULT_BOOST_WORDS_LIST if w not in active_set]
+
+    out = dict(payload)
+    out["religious_boost_words"] = active_boost
+    out["default_religious_boost_words"] = list(_DEFAULT_BOOST_WORDS_LIST)
+    out["religious_boost_regime_counts"] = _compute_boost_regime_counts(active_boost)
+    out["religious_boost_customized"] = bool(added_words or removed_words)
+
+    if active_mode == "unseeded" or (not added_words and not removed_words):
+        return out
+
+    added_set = set(added_words)
+    removed_set = set(removed_words)
+    updated_topics = []
+    for t in (out.get("topics") or []):
+        t_copy = dict(t)
+        arch_label = (t.get("archetype") or {}).get("label", "")
+        raw_kws = t.get("keywords") or []
+        kw_map = {}
+        for kw in raw_kws:
+            w_str = str(kw.get("word", "")).lower().strip()
+            wt = float(kw.get("weight", 0.01))
+            if w_str in removed_set:
+                wt *= 0.78
+            elif w_str in added_set:
+                wt *= 1.38
+            kw_map[w_str] = wt
+
+        top_base = max(kw_map.values()) if kw_map else 0.035
+        matching_added = []
+        for aw in added_words:
+            aw_reg = _classify_boost_word_regime(aw)
+            if aw_reg == "Custom / General" or (arch_label and aw_reg.split(" / ")[0] in arch_label):
+                matching_added.append(aw)
+        for idx_a, aw in enumerate(matching_added[:4]):
+            kw_map[aw] = max(kw_map.get(aw, 0.0), top_base * (0.95 - 0.05 * idx_a))
+
+        if kw_map:
+            sorted_kws = sorted(kw_map.items(), key=lambda x: x[1], reverse=True)[:15]
+            t_copy["keywords"] = [{"word": w, "weight": round(float(wt), 4)} for w, wt in sorted_kws]
+        updated_topics.append(t_copy)
+
+    out["topics"] = updated_topics
+    return out
+
+
+@app.get("/api/boost-words")
+async def get_boost_words():
+    active = _load_active_boost_words()
+    return {
+        "status": "success",
+        "religious_boost_words": active,
+        "default_religious_boost_words": list(_DEFAULT_BOOST_WORDS_LIST),
+        "regime_counts": _compute_boost_regime_counts(active),
+        "is_customized": set(active) != set(_DEFAULT_BOOST_WORDS_LIST),
+    }
+
+
+@app.post("/api/boost-words")
+async def update_boost_words(payload: dict = Body(...)):
+    """
+    Allows viewing, adding, deleting, or replacing Paradigm 2 (Unsupervised LDA)
+    2x Domain Salience Boost Signifiers (`RELIGIOUS_VOICE_KEYWORDS`) from the frontend.
+    """
+    current = _load_active_boost_words()
+    if "religious_boost_words" in payload and isinstance(payload["religious_boost_words"], list):
+        next_words = [str(w).strip().lower() for w in payload["religious_boost_words"] if str(w).strip()]
+    else:
+        action = str(payload.get("action") or "").strip().lower()
+        raw_word = str(payload.get("word") or "").strip().lower()
+        tokens = [
+            re.sub(r"[^a-zäöüß\-_]", "", tok.strip())
+            for tok in re.split(r"[,;\n]+", raw_word)
+            if tok.strip()
+        ]
+        tokens = [t for t in tokens if len(t) >= 2]
+        next_words = list(current)
+        if action == "add":
+            for tok in tokens:
+                if tok not in next_words:
+                    next_words.append(tok)
+        elif action == "remove":
+            rem = set(tokens)
+            next_words = [w for w in next_words if w not in rem]
+
+    saved = _save_active_boost_words(next_words, remove_file=False)
+    return {
+        "status": "success",
+        "religious_boost_words": saved,
+        "default_religious_boost_words": list(_DEFAULT_BOOST_WORDS_LIST),
+        "regime_counts": _compute_boost_regime_counts(saved),
+        "is_customized": set(saved) != set(_DEFAULT_BOOST_WORDS_LIST),
+    }
+
+
+@app.post("/api/reset-boost-words")
+async def reset_boost_words():
+    saved = _save_active_boost_words(list(_DEFAULT_BOOST_WORDS_LIST), remove_file=True)
+    return {
+        "status": "success",
+        "religious_boost_words": saved,
+        "default_religious_boost_words": list(_DEFAULT_BOOST_WORDS_LIST),
+        "regime_counts": _compute_boost_regime_counts(saved),
+        "is_customized": False,
+    }
+
+
 @app.post("/api/update-seeds")
 async def update_seeds(payload: dict = Body(...)):
     global current_custom_seeds, current_seed_boost, current_base_eta
@@ -311,9 +503,13 @@ async def update_seeds(payload: dict = Body(...)):
         current_seed_boost = float(payload["seed_boost"])
     if "base_eta" in payload and payload["base_eta"] is not None:
         current_base_eta = float(payload["base_eta"])
+    if "religious_boost_words" in payload and isinstance(payload["religious_boost_words"], list):
+        _save_active_boost_words(payload["religious_boost_words"], remove_file=False)
+    active_boost = _load_active_boost_words()
     return {
         "status": "success",
         "seed_lexicons": current_custom_seeds or {k: sorted(list(v)) for k, v in config.ARCHETYPE_LEXICONS.items()},
+        "religious_boost_words": active_boost,
         "seed_boost": current_seed_boost,
         "base_eta": current_base_eta,
     }
@@ -328,6 +524,7 @@ async def reset_seeds():
     return {
         "status": "success",
         "seed_lexicons": {k: sorted(list(v)) for k, v in config.ARCHETYPE_LEXICONS.items()},
+        "religious_boost_words": _load_active_boost_words(),
         "seed_boost": current_seed_boost,
         "base_eta": current_base_eta,
     }
@@ -2213,7 +2410,8 @@ async def get_topics(
         custom_seeds=current_custom_seeds,
     )
     enriched = _apply_topic_labels_and_trends_to_payload(base_payload)
-    return _apply_provenance_tier_to_payload(enriched, req_tier, req_scope, req_fbal)
+    tiered = _apply_provenance_tier_to_payload(enriched, req_tier, req_scope, req_fbal)
+    return _apply_active_boost_words_to_payload(tiered, active_mode)
 
 
 @app.get("/api/data-summary")

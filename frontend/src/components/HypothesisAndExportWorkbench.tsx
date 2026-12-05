@@ -38,6 +38,7 @@ import {
 } from '../hooks/useLDA';
 import { QuantedaKeynessAndSTMPanel } from './QuantedaKeynessAndSTMPanel';
 import { InfoTooltip } from './InfoTooltip';
+import { BoostSignifiersEditor } from './BoostSignifiersEditor';
 
 interface HypothesisAndExportWorkbenchProps {
   topics: Topic[];
@@ -75,6 +76,10 @@ interface HypothesisAndExportWorkbenchProps {
   onSelectFieldBalance?: (fb: FieldBalance) => void;
   fieldFixedEffects?: boolean;
   onToggleFieldFixedEffects?: (enabled: boolean) => void;
+  religiousBoostWords?: string[];
+  onAddBoostWords?: (rawInput: string) => void;
+  onRemoveBoostWord?: (word: string) => void;
+  onResetBoostWords?: () => void;
 }
 
 const DEFAULT_SEEDS: Record<string, string[]> = {
@@ -148,6 +153,10 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
   onSelectFieldBalance,
   fieldFixedEffects = false,
   onToggleFieldFixedEffects,
+  religiousBoostWords = [],
+  onAddBoostWords,
+  onRemoveBoostWord,
+  onResetBoostWords,
 }) => {
   // Module 5 State: Custom Seed Lexicon Editor & Hyperparameters
   const [localSeeds, setLocalSeeds] = useState<Record<string, string[]>>(DEFAULT_SEEDS);
@@ -947,6 +956,15 @@ if __name__ == "__main__":
                 </div>
               </div>
             </div>
+
+            {/* Paradigm 2: Interactive 2x Salience Boost Signifiers Editor (RELIGIOUS_VOICE_KEYWORDS) */}
+            <BoostSignifiersEditor
+              boostWords={religiousBoostWords}
+              ldaMode={ldaMode}
+              onAddWords={onAddBoostWords}
+              onRemoveWord={onRemoveBoostWord}
+              onResetWords={onResetBoostWords}
+            />
 
             {/* 3-Column Interactive Seed Lexicon Editor Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

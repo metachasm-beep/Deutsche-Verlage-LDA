@@ -451,7 +451,7 @@
     "domain_stopwords_count": 53,
     "non_canonical_per_loc_noise_count": 323,
     "canonical_theo_phil_whitelist_count": 66,
-    "religious_boost_keywords": 21,
+    "religious_boost_keywords": 60,
     "german_compound_prefixes_count": 28,
     "archival_header_bracket_stripping": true,
     "continuation_chunk_title_deduplication": true,

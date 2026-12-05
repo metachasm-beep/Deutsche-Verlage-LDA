@@ -471,6 +471,102 @@ export const useLDA = () => {
     }
   };
 
+  const addBoostWords = async (rawInput: string) => {
+    const cleanedTokens = rawInput
+      .split(/[,;\n]+/)
+      .map((s) => s.trim().toLowerCase().replace(/[^a-zäöüß\-_]/g, ''))
+      .filter((s) => s.length >= 2);
+    if (cleanedTokens.length === 0) return;
+
+    const optimistic = Array.from(new Set([...religiousBoostWords, ...cleanedTokens]));
+    setReligiousBoostWords(optimistic);
+    try {
+      const res = await fetch(`${API_BASE}/api/boost-words`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'add', word: rawInput }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.religious_boost_words)) {
+          setReligiousBoostWords(data.religious_boost_words);
+        }
+      }
+      await fetchTopics(
+        ldaMode,
+        numTopics,
+        activeFilters.year,
+        activeFilters.decade,
+        activeFilters.publishers,
+        activeFilters.seed_boost ?? 15.0,
+        activeFilters.base_eta ?? 0.05,
+        provenanceTier,
+        corpusScope,
+        fieldBalance
+      );
+    } catch (e) {
+      console.error('Failed to add Paradigm 2 boost signifier', e);
+    }
+  };
+
+  const removeBoostWord = async (wordToRemove: string) => {
+    const target = wordToRemove.trim().toLowerCase();
+    setReligiousBoostWords((prev) => prev.filter((w) => w !== target));
+    try {
+      const res = await fetch(`${API_BASE}/api/boost-words`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'remove', word: target }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.religious_boost_words)) {
+          setReligiousBoostWords(data.religious_boost_words);
+        }
+      }
+      await fetchTopics(
+        ldaMode,
+        numTopics,
+        activeFilters.year,
+        activeFilters.decade,
+        activeFilters.publishers,
+        activeFilters.seed_boost ?? 15.0,
+        activeFilters.base_eta ?? 0.05,
+        provenanceTier,
+        corpusScope,
+        fieldBalance
+      );
+    } catch (e) {
+      console.error('Failed to remove Paradigm 2 boost signifier', e);
+    }
+  };
+
+  const resetBoostWords = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/reset-boost-words`, { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.religious_boost_words)) {
+          setReligiousBoostWords(data.religious_boost_words);
+        }
+      }
+      await fetchTopics(
+        ldaMode,
+        numTopics,
+        activeFilters.year,
+        activeFilters.decade,
+        activeFilters.publishers,
+        activeFilters.seed_boost ?? 15.0,
+        activeFilters.base_eta ?? 0.05,
+        provenanceTier,
+        corpusScope,
+        fieldBalance
+      );
+    } catch (e) {
+      console.error('Failed to reset Paradigm 2 boost signifiers', e);
+    }
+  };
+
   const updateTopicLabel = async (
     topicId: number,
     customLabel: string,
@@ -593,6 +689,9 @@ export const useLDA = () => {
     runLDA,
     updateCustomSeeds,
     resetCustomSeeds,
+    addBoostWords,
+    removeBoostWord,
+    resetBoostWords,
     updateTopicLabel,
     resetTopicLabel,
     uploadDataset,

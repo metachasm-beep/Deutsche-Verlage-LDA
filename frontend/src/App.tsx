@@ -97,6 +97,9 @@ function App() {
     runLDA,
     updateCustomSeeds,
     resetCustomSeeds,
+    addBoostWords,
+    removeBoostWord,
+    resetBoostWords,
     updateTopicLabel,
     resetTopicLabel,
     uploadDataset,
@@ -2600,6 +2603,10 @@ function App() {
                 onSelectFieldBalance={handleFieldBalanceSelect}
                 fieldFixedEffects={fieldFixedEffects}
                 onToggleFieldFixedEffects={handleFieldFixedEffectsToggle}
+                religiousBoostWords={religiousBoostWords}
+                onAddBoostWords={addBoostWords}
+                onRemoveBoostWord={removeBoostWord}
+                onResetBoostWords={resetBoostWords}
               />
 
               {/* Full End-to-End Pipeline & Methodology Explainer Section */}
@@ -2619,6 +2626,9 @@ function App() {
                 sldaDiagnostics={sldaDiagnostics}
                 seedLexicons={seedLexicons}
                 religiousBoostWords={religiousBoostWords}
+                onAddBoostWords={addBoostWords}
+                onRemoveBoostWord={removeBoostWord}
+                onResetBoostWords={resetBoostWords}
                 robustnessTelemetry={robustnessTelemetry}
               />
             </>
@@ -2681,6 +2691,10 @@ function App() {
               onSelectFieldBalance={handleFieldBalanceSelect}
               fieldFixedEffects={fieldFixedEffects}
               onToggleFieldFixedEffects={handleFieldFixedEffectsToggle}
+              religiousBoostWords={religiousBoostWords}
+              onAddBoostWords={addBoostWords}
+              onRemoveBoostWord={removeBoostWord}
+              onResetBoostWords={resetBoostWords}
             />
           )}
 
@@ -2704,6 +2718,9 @@ function App() {
               sldaDiagnostics={sldaDiagnostics}
               seedLexicons={seedLexicons}
               religiousBoostWords={religiousBoostWords}
+              onAddBoostWords={addBoostWords}
+              onRemoveBoostWord={removeBoostWord}
+              onResetBoostWords={resetBoostWords}
               robustnessTelemetry={robustnessTelemetry}
             />
           )}

@@ -41,12 +41,24 @@ DOMAIN_STOPWORDS = [
     "volk", "frau", "mann", "kind", "mädchen", "junge", "eltern", "mutter", "vater", "sohn", "tochter"
 ]
 
-# Specialized keywords for Ph.D. Research weighting (Thematic Focus)
+# Specialized keywords for Ph.D. Research 2x Salience Weighting in Paradigm 2 (Unsupervised),
+# Paradigm 3 (Seeded), and Paradigm 4 (sLDA); disabled in Paradigm 1 (Pure Unseeded).
+# Symmetrically balanced: 20 RQ1 (Traditional) + 20 RQ2 (Neoliberal/Therapeutic) + 20 RQ3 (Critical/Secular) = 60 lemmas.
 RELIGIOUS_VOICE_KEYWORDS = [
-    "glaube", "gott", "spiritualität", "kirche", "ethik", "moral",
-    "erlösung", "sinn", "transzendenz", "gnade", "offenbarung",
-    "seelsorge", "predigt", "theologie", "religiös", "christlich",
-    "atheismus", "kirchenkritik", "religionskritik", "säkularität", "selbsthilfe"
+    # RQ1: Traditional / Ecclesiastical (20)
+    "glaube", "gott", "kirche", "erlösung", "transzendenz", "gnade", "offenbarung",
+    "seelsorge", "predigt", "theologie", "religiös", "christlich", "bibel", "liturgie",
+    "gemeinde", "sakrament", "gebet", "ökumene", "christentum", "mystik",
+    # RQ2: Neoliberal / Self-Optimization & Therapeutic (20)
+    "spiritualität", "sinn", "selbsthilfe", "achtsamkeit", "resilienz", "meditation",
+    "heilung", "selbstoptimierung", "lebenshilfe", "coaching", "burnout", "wohlbefinden",
+    "selbstliebe", "selbstfürsorge", "psychologie", "therapie", "seele", "bewusstsein",
+    "gelassenheit", "lebenskunst",
+    # RQ3: Critical / Secular-Humanist & Pluralist (20)
+    "ethik", "moral", "atheismus", "kirchenkritik", "religionskritik", "säkularität",
+    "säkularisierung", "aufklärung", "humanismus", "machtkritik", "ideologiekritik",
+    "laizismus", "pluralismus", "demokratie", "vernunft", "emanzipation", "autonomie",
+    "religionssoziologie", "kirchenaustritt", "konfessionslos",
 ]
 
 # Theoretical Archetype Lexicons for Automated Discursive Classification
@@ -59,7 +71,8 @@ ARCHETYPE_LEXICONS = {
         "christ", "religionspädagogik", "religionsunterricht", "diakonie", "caritas", "exegese",
         "testament", "psalm", "schöpfung", "auferstehung", "verkündigung", "konfession", "kloster",
         "mönch", "papst", "konzil", "taufe", "frömmigkeit", "heilig", "predigt", "mission",
-        "katechismus", "synode", "trinität", "offenbarung", "kirchengeschichte", "kirchenrecht"
+        "katechismus", "synode", "trinität", "offenbarung", "kirchengeschichte", "kirchenrecht",
+        "transzendenz", "religiös", "mystik"
     },
     "Neoliberal / Self-Optimization": {
         "selbstoptimierung", "erfolg", "achtsamkeit", "markt", "selbsthilfe", "lebenshilfe",
@@ -83,6 +96,7 @@ ARCHETYPE_LEXICONS = {
         "freiheit", "autonomie", "emanzipation", "moderne", "modernisierung", "pluralismus",
         "diskurs", "öffentlichkeit", "soziologie", "religionssoziologie", "systemtheorie",
         "ethik", "ethisch", "moral", "moralisch", "kultur", "kulturell", "freidenker",
-        "materialismus", "naturalismus", "laizismus", "toleranz", "menschenrechte"
+        "materialismus", "naturalismus", "laizismus", "toleranz", "menschenrechte",
+        "kirchenaustritt", "konfessionslos"
     }
 }

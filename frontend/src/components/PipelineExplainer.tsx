@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { InfoTooltip } from './InfoTooltip';
+import { BoostSignifiersEditor, DEFAULT_BALANCED_BOOST_WORDS } from './BoostSignifiersEditor';
 
 import { type LDAMode, type ModeComparisonRow, type SLDADiagnostics } from '../hooks/useLDA';
 import { ldaClientAdapter } from '../adapters/ldaClientAdapter';
@@ -36,6 +37,9 @@ interface PipelineExplainerProps {
   sldaDiagnostics?: SLDADiagnostics | null;
   seedLexicons?: Record<string, string[]>;
   religiousBoostWords?: string[];
+  onAddBoostWords?: (rawInput: string) => void;
+  onRemoveBoostWord?: (word: string) => void;
+  onResetBoostWords?: () => void;
   robustnessTelemetry?: any;
 }
 
@@ -59,12 +63,6 @@ const DEFAULT_SEED_LEXICONS: Record<string, string[]> = {
     'gerechtigkeit', 'staat', 'institution',
   ],
 };
-
-const DEFAULT_RELIGIOUS_BOOST_WORDS: string[] = [
-  'glaube', 'gott', 'spiritualität', 'kirche', 'seele', 'religion', 'seelsorge', 'gebet',
-  'heilig', 'theologie', 'christlich', 'christus', 'bibel', 'frömmigkeit', 'liturgie',
-  'erlösung', 'auferstehung', 'gnade', 'säkularität', 'selbsthilfe', 'religionskritik',
-];
 
 const PIPELINE_STAGES = [
   {
@@ -272,6 +270,9 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
   sldaDiagnostics,
   seedLexicons,
   religiousBoostWords,
+  onAddBoostWords,
+  onRemoveBoostWord,
+  onResetBoostWords,
   robustnessTelemetry,
 }) => {
   const [activeStage, setActiveStage] = useState<number>(6);
@@ -282,7 +283,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
   const resolvedBoostWords =
     religiousBoostWords && religiousBoostWords.length > 0
       ? religiousBoostWords
-      : DEFAULT_RELIGIOUS_BOOST_WORDS;
+      : DEFAULT_BALANCED_BOOST_WORDS;
 
   useEffect(() => {
     const q = vocabLookupQuery.trim();
@@ -928,27 +929,15 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
                 </div>
               </div>
 
-              {/* 21 Religious Voice Boost Words Strip */}
-              <div className="p-2.5 rounded-lg bg-obsidian-900/80 border border-white/[0.06]">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="font-mono text-[10px] text-emerald-300 font-bold">
-                    2× Domain Salience Boost Signifiers (RELIGIOUS_VOICE_KEYWORDS — Active in Unsupervised, Seeded & sLDA; Disabled in Unseeded):
-                  </span>
-                  <span className="font-mono text-[9px] text-parchment-300">
-                    {resolvedBoostWords.length} lemmas
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {resolvedBoostWords.map((bw) => (
-                    <span
-                      key={bw}
-                      className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 font-mono text-[9px] text-emerald-300"
-                    >
-                      {bw} (2×)
-                    </span>
-                  ))}
-                </div>
-              </div>
+              {/* Interactive Paradigm 2 Boost Signifiers Editor (View, Add, Delete, Reset) */}
+              <BoostSignifiersEditor
+                boostWords={resolvedBoostWords}
+                ldaMode={ldaMode}
+                onAddWords={onAddBoostWords}
+                onRemoveWord={onRemoveBoostWord}
+                onResetWords={onResetBoostWords}
+                compact={true}
+              />
             </div>
           </div>
 
