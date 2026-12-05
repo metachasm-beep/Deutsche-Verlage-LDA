@@ -316,17 +316,27 @@ def main():
     with open(os.path.join(ROOT_DIR, "app", "quanteda_stm_report.json"), "r", encoding="utf-8") as f:
         base_stm = json.load(f)
 
-    stm_topic_labels = [
-        r.get("topic_label", f"Topic {i + 1}")
-        for i, r in enumerate(base_stm.get("stm_covariate_regressions", []))
-    ]
+    unsup_topics = (modes_report.get("modes", {}).get("unsupervised", {}) or {}).get("topics", [])
+    K = len(unsup_topics) or 12
+    stm_topic_labels = []
+    for t_idx, t_obj in enumerate(unsup_topics):
+        arch_lbl = (t_obj.get("archetype", {}) or {}).get("label", "Hybrid / Discursive Mediation")
+        terms_preview = ", ".join(
+            str(kw.get("term") or kw.get("word") or "")
+            for kw in (t_obj.get("top_terms") or t_obj.get("keywords") or [])[:4]
+            if (kw.get("term") or kw.get("word"))
+        )
+        stm_topic_labels.append(f"Topic {t_idx + 1} ({arch_lbl}: {terms_preview})")
+    if not stm_topic_labels:
+        stm_topic_labels = [
+            r.get("topic_label", f"Topic {i + 1}")
+            for i, r in enumerate(base_stm.get("stm_covariate_regressions", []))
+        ]
 
     all_mode_keywords = set()
     word_to_topics = defaultdict(list)
     topic_regime_map = []
 
-    unsup_topics = (modes_report.get("modes", {}).get("unsupervised", {}) or {}).get("topics", [])
-    K = len(unsup_topics) or 12
     for t_idx, t_obj in enumerate(unsup_topics):
         arch_lbl = (t_obj.get("archetype", {}) or {}).get("label", "")
         if "Traditional" in arch_lbl or "Theological" in arch_lbl:
