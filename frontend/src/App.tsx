@@ -1623,7 +1623,7 @@ function App() {
                   <span>
                     {corpusDistExpanded
                       ? 'Hide Corpus Strata'
-                      : 'Corpus Distribution (10,042,681 DNB Works · 3,957,590 Full Works · 2,809,017 TOCs)'}
+                      : 'Corpus Distribution (10,008,751 Works · 27,354 Full Books · 162,963 TOCs · 1.43M Core)'}
                   </span>
                 </button>
                 <button
@@ -2283,12 +2283,12 @@ function App() {
                           q: 'Historic & OA Digital Bundles',
                         },
                         {
-                          title: 'DNB National Archival TOC (/04) & Deposit Collection',
-                          german: 'Inhaltsverzeichnisse (/04 OCR) & deposit.dnb.de Inhaltstexte',
-                          works: '6,042,241 Works',
-                          sub: '6,095,116 Passages · 235.06M Words (60.17%)',
-                          split: 'Traditional: 38.9% · Neoliberal: 29.4% · Critical: 31.7%',
-                          desc: 'Comprehensive bibliographic and paratextual backbone of the 1970–2025 DNB catalog: 2,809,017 digitized Tables of Contents (/04 PDFs) and 3,233,224 publisher deposit abstracts (Inhaltstexte) and MARC21 245/520/689 records.',
+                          title: 'DNB National Archival TOC (/04), Blurbs & MARC21 Backbone',
+                          german: 'Inhaltsverzeichnisse (/04 OCR), deposit.dnb.de & MARC21',
+                          works: '10,028,403 Tier 2–4 Works',
+                          sub: '10,069,426 Passages · 360.41M Words (40.31%)',
+                          split: 'Core Book Publishers: 1,079,097 Passages · 8-Field IPW Verified',
+                          desc: 'Comprehensive paratextual and bibliographic backbone of the 1970–2025 DNB catalog: 162,963 digitized OCR Tables of Contents (/04 & GBV), 332,418 substantive publisher blurbs & abstracts (≥100w), and 9,533,022 MARC21 bibliographic records (<100w, respecting § 95a UrhG DRM).',
                           accent: 'border-neoliberal/40 text-neoliberal',
                           q: 'DNB Archival TOC',
                         },
@@ -2331,42 +2331,42 @@ function App() {
                     </div>
                   )}
 
-                  {/* TAB 4: FULL-TEXT EXTRACTION PROVENANCE TIERS (TIERS 1-3) */}
+                  {/* TAB 4: VERIFIED 4-TIER ARCHIVAL PROVENANCE STRATA (127 PARQUET SHARDS AUDITED) */}
                   {dnbTaxonomyTab === 'provenance' && (
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
-                    {/* Tier 1: Complete DNB /34 Digital & HTRC Full-Work Monographs */}
+                    {/* Tier 1: Verified Complete Full-Text Books & Dissertations */}
                     <div className="p-3 rounded-lg bg-obsidian-950/90 border border-emerald-500/30 flex flex-col justify-between">
                       <div>
                         <div className="flex items-center justify-between gap-1 mb-1">
                           <span className="font-mono text-[10px] uppercase text-emerald-300 font-bold">
-                            Tier 1 · Complete DNB /34 & HTRC Full Works
+                            Tier 1 · Verified Complete Full-Text Books
                           </span>
                           <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 font-mono text-[9px] text-emerald-300 font-bold">
-                            39.41% of DNB Works
+                            59.69% of All Words
                           </span>
                         </div>
                         <div className="font-serif text-lg font-bold text-parchment-50 tabular-nums">
-                          {(summary?.master_manifest?.total_complete_fulltext_books || 3957590).toLocaleString()} Full Works{' '}
+                          {(summary?.master_manifest?.total_complete_fulltext_books || 27354).toLocaleString()} Full Books{' '}
                           <span className="text-xs font-mono font-normal text-parchment-300">
-                            · 4,468,043 Passages · 640.48M Words
+                            · 542,653 Passages · 533.77M Words
                           </span>
                         </div>
                         <p className="text-[11px] text-parchment-300 mt-1 leading-relaxed">
-                          100% of DNB /34 digital monographs (REIHE_O_LF + Reihe O) & HTRC multi-chunk books (incl. 27,587 deep-windowed books · 542,630 ch.):
+                          Audited 127-shard multi-chapter full-text streams (~984 words/passage) from DNB /34 OA, HTRC EF 2.0 (§ 60d UrhG), and Cloud/GBV/IA OA:
                         </p>
                       </div>
                       <div className="mt-2 pt-2 border-t border-white/[0.06] space-y-1 font-mono text-[10px]">
                         <div className="flex justify-between text-parchment-200">
-                          <span>• DNBLab /34 Free Works (REIHE_O_LF):</span>
-                          <span className="text-emerald-300 font-bold">1,295,009 works (22,997 multi-ch.)</span>
+                          <span>• DNB /34 & MARC 856 OA Full Books:</span>
+                          <span className="text-emerald-300 font-bold">22,879 books</span>
                         </div>
                         <div className="flex justify-between text-parchment-200">
-                          <span>• DNBLab /34 Commercial (Reihe O):</span>
-                          <span className="text-critical font-bold">2,657,991 works (DeLiKo / DTF)</span>
+                          <span>• HathiTrust HTRC EF 2.0 (§ 60d UrhG):</span>
+                          <span className="text-sky-300 font-bold">4,289 books (262,204 ch.)</span>
                         </div>
                         <div className="flex justify-between text-parchment-200">
-                          <span>• HathiTrust HTRC & Cloud OA Books:</span>
-                          <span className="text-sky-300 font-bold">4,590 books (267,736 ch.)</span>
+                          <span>• Core Verified Book Publishers:</span>
+                          <span className="text-parchment-100 font-bold">11,302 books (347,452 ch.)</span>
                         </div>
                       </div>
                     </div>
@@ -2376,108 +2376,108 @@ function App() {
                       <div>
                         <div className="flex items-center justify-between gap-1 mb-1">
                           <span className="font-mono text-[10px] uppercase text-traditional font-bold">
-                            Tier 2 · DNB /04 Digitized TOC Works
+                            Tier 2 · Digitized TOCs & Samples
                           </span>
                           <span className="px-1.5 py-0.5 rounded bg-traditional/15 font-mono text-[9px] text-traditional font-bold">
-                            27.97% of DNB Works
+                            7.42% of All Words
                           </span>
                         </div>
                         <div className="font-serif text-lg font-bold text-parchment-50 tabular-nums">
-                          2,809,017 Works{' '}
+                          162,963 Works{' '}
                           <span className="text-xs font-mono font-normal text-parchment-300">
-                            · 166,290 Deep OCRs · 138.22M Words
+                            · 165,695 Passages · 66.36M Words
                           </span>
                         </div>
                         <p className="text-[11px] text-parchment-300 mt-1 leading-relaxed">
-                          All 2,809,017 DNB /04 Inhaltsverzeichnis records + 166,290 deep-extracted /04/text & GBV TOC PDFs:
+                          Multi-page OCR Tables of Contents (Inhaltsverzeichnisse) & reading samples (~401 words/passage) from DNB /04 & GBV K10plus:
                         </p>
                       </div>
                       <div className="mt-2 pt-2 border-t border-white/[0.06] space-y-1 font-mono text-[10px]">
                         <div className="flex justify-between text-parchment-200">
-                          <span>• Total DNB /04 TOC Monographs:</span>
-                          <span className="text-traditional font-bold">2,809,017 works (152,091 deep OCR)</span>
+                          <span>• DNB /04 OCR TOCs & DNBLab:</span>
+                          <span className="text-traditional font-bold">149,789 works</span>
                         </div>
                         <div className="flex justify-between text-parchment-200">
                           <span>• GBV / K10plus Consortial TOC PDFs:</span>
-                          <span className="text-rose-300 font-bold">14,199 works (14,199 PDFs)</span>
+                          <span className="text-rose-300 font-bold">13,174 works</span>
                         </div>
                         <div className="flex justify-between text-parchment-300">
-                          <span>• Modeled in Full-DNB Online VB:</span>
-                          <span>100% (All 2,809,017 works)</span>
+                          <span>• Core Verified Book Publishers:</span>
+                          <span className="text-parchment-100 font-bold">83,361 works (49.3% Conf.)</span>
                         </div>
                       </div>
                     </div>
 
-                    {/* Tier 3A: DNB Deposit Inhaltstexte & Reihe A/B/H Print Monographs */}
+                    {/* Tier 3: Substantive Publisher Blurbs & Abstracts (>=100 words) */}
                     <div className="p-3 rounded-lg bg-obsidian-950/90 border border-neoliberal/30 flex flex-col justify-between">
                       <div>
                         <div className="flex items-center justify-between gap-1 mb-1">
                           <span className="font-mono text-[10px] uppercase text-neoliberal font-bold">
-                            Tier 3A · Deposit Inhaltstexte & Reihe A/B
+                            Tier 3 · Substantive Blurbs (≥100w)
                           </span>
                           <span className="px-1.5 py-0.5 rounded bg-neoliberal/15 font-mono text-[9px] text-neoliberal font-bold">
-                            32.62% of DNB Works
+                            7.03% of All Words
                           </span>
                         </div>
                         <div className="font-serif text-lg font-bold text-parchment-50 tabular-nums">
-                          3,276,074 Works{' '}
+                          332,418 Works{' '}
                           <span className="text-xs font-mono font-normal text-parchment-300">
-                            · 115.48M Words
+                            · 332,662 Passages · 62.87M Words
                           </span>
                         </div>
                         <p className="text-[11px] text-parchment-300 mt-1 leading-relaxed">
-                          All 1,021,846 deposit.dnb.de / /blurb/ Inhaltstext works + 2,254,228 Reihe A/B/H print monographs:
+                          Publisher Inhaltstexte / Klappentexte (deposit.dnb.de), MARC 520 summaries, and OpenAlex scholarly abstracts (~189 words/passage):
                         </p>
                       </div>
                       <div className="mt-2 pt-2 border-t border-white/[0.06] space-y-1 font-mono text-[10px]">
                         <div className="flex justify-between text-parchment-200">
-                          <span>• Deposit & /blurb/ Inhaltstexte:</span>
-                          <span className="text-neoliberal font-bold">1,021,846 works (192,814+ deep)</span>
+                          <span>• Core Verified Book Publishers:</span>
+                          <span className="text-neoliberal font-bold">82,856 works (82,997 docs)</span>
                         </div>
                         <div className="flex justify-between text-parchment-200">
-                          <span>• Reihe A/B/H Print Monographs:</span>
-                          <span className="text-parchment-100 font-bold">2,254,228 works (MARC 245+689)</span>
+                          <span>• Tier 1 ↔ Tier 3 Core Convergence:</span>
+                          <span className="text-emerald-300 font-bold">cos = 0.965 · ρ = 0.874</span>
                         </div>
                         <div className="flex justify-between text-parchment-300">
-                          <span>• Coverage:</span>
-                          <span>All 102 Sachgruppen (000–990, B, K, S)</span>
+                          <span>• Noise Excluded in Core Scope:</span>
+                          <span>BoD, epubli, tredition, GRIN</span>
                         </div>
                       </div>
                     </div>
 
-                    {/* Tier 3B/C: DNBLab In-Copyright Commercial Books (§ 60d UrhG DTF) & Online VB Fusion */}
+                    {/* Tier 4: Population-Scale DNB MARC21 Bibliographic Backbone (<100 words) */}
                     <div className="p-3 rounded-lg bg-obsidian-950/90 border border-critical/30 flex flex-col justify-between">
                       <div>
                         <div className="flex items-center justify-between gap-1 mb-1">
                           <span className="font-mono text-[10px] uppercase text-critical font-bold">
-                            Full-DNB Online VB & § 60d UrhG DTF
+                            Tier 4 · DNB MARC21 Metadata (&lt;100w)
                           </span>
                           <span className="px-1.5 py-0.5 rounded bg-critical/15 font-mono text-[9px] text-critical font-bold">
-                            10,612,079 Modeled
+                            25.85% of All Words
                           </span>
                         </div>
                         <div className="font-serif text-lg font-bold text-parchment-50 tabular-nums">
-                          2,657,991 Commercial{' '}
+                          9,533,022 Works{' '}
                           <span className="text-xs font-mono font-normal text-parchment-300">
-                            · 63,245 Deep DTF · 30.27M Words
+                            · 9,571,069 Records · 231.19M Words
                           </span>
                         </div>
                         <p className="text-[11px] text-parchment-300 mt-1 leading-relaxed">
-                          100% of DNB 1970–2025 works (10,612,079 passages) fused via Cython CountVectorizer + Sparse Online VB:
+                          National bibliographic census (~24 words/record: titles, subtitles, imprints, DDC & GND) across Reihen A/B/H & DRM-protected Reihe O (§ 95a UrhG):
                         </p>
                       </div>
                       <div className="mt-2 pt-2 border-t border-white/[0.06] space-y-1 font-mono text-[10px]">
                         <div className="flex justify-between text-parchment-200">
-                          <span>• Full-DNB Passages Modeled:</span>
-                          <span className="text-emerald-300 font-bold">10,612,079 passages (100%)</span>
+                          <span>• Core Verified Book Publishers:</span>
+                          <span className="text-emerald-300 font-bold">907,618 works (910,280 docs)</span>
                         </div>
                         <div className="flex justify-between text-parchment-200">
-                          <span>• Commercial Reihe O + Dual DTF:</span>
-                          <span className="text-critical font-bold">2,657,991 works (63,245 deep DTF)</span>
+                          <span>• Equal 8-Field IPW T1 ↔ T4 Match:</span>
+                          <span className="text-critical font-bold">cos = 0.958 · ρ = 0.888</span>
                         </div>
                         <div className="flex justify-between text-parchment-300">
-                          <span>• Portable Online VB Checkpoint:</span>
-                          <span>models/dnb_federated_online_lda.model</span>
+                          <span>• Total 127-Shard Master Corpus:</span>
+                          <span>10,612,079 Passages · 894.18M W</span>
                         </div>
                       </div>
                     </div>

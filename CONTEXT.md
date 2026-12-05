@@ -1,18 +1,27 @@
 # Mediating Faith and Power (Deutsche-Verlage-LDA)
 
-A computational topic modeling (Bayesian LDA, STM, and BERTopic) observatory analyzing ideological discourse across German theological, self-help, and secular-critical book publishing (`1970–2025`) over the complete Deutsche Nationalbibliothek (DNB) corpus (`10,042,681` works / `10,612,079` passages / `894,184,957` German words).
+A computational topic modeling (Bayesian LDA, STM, and BERTopic) observatory analyzing ideological discourse across German theological, self-help, and secular-critical book publishing (`1970–2025`) over the complete Deutsche Nationalbibliothek (DNB) corpus (`10,008,751` deduplicated works / `10,612,079` passages / `894,184,957` German words), with a verified **`Core Book Publishers`** bias-controlled cohort (`1,426,549` passages · `425.63M` words, excluding `9,185,530` POD/GRIN/audio/unmapped rows), **Equal 8-Field DDC IPW (`1/8`)** industry leveling, **13-covariate Tier & Field Fixed Effects STM**, and **60 symmetrically balanced (`20/20/20`) Paradigm-2 boost signifiers**.
 
 ## Language
 
 ### Corpus & Bibliographic Domain
 
 **Monograph Work**:
-A single distinct book title (`10,042,681` unique works in the `1970–2025` DNB Master Manifest) identified by its normalized MARC21 `245$a` title and DNB identifier (`001`).
+A single distinct book title (`10,008,751` deduplicated base titles in the `1970–2025` 127-shard Parquet audit) identified by its normalized MARC21 `245$a` title and DNB identifier (`001`).
 _Avoid_: document (ambiguous between work and passage), record, item
 
 **Corpus Passage**:
-A single modeled text unit (`10,612,079` passages across 127 Zstd-19 Apache Parquet shards) — either a ~1,000-word sliding chapter window from a complete full-text book (`27,354` verified full-text books yielding `542,653` passages · `533.77M` words) or a single-unit TOC/blurb/MARC21 catalog record (`10,069,426` rows).
+A single modeled text unit (`10,612,079` passages across 127 Zstd-19 Apache Parquet shards) — either a ~1,000-word sliding chapter window from a complete full-text book (`27,354` verified full-text books yielding `542,653` passages · `533.77M` words = `59.69%` of all corpus words) or a single-unit TOC (`165,695` passages), substantive blurb ≥100w (`332,662` passages), or MARC21 catalog metadata record <100w (`9,571,069` rows).
 _Avoid_: row, chunk, doc
+
+**Provenance Tier**:
+One of the **4 Verified Archival Provenance Tiers** individually filterable across LDA, Dunning's Keyness ($G^2$), STM, and the MARC21 Inspector: `tier1` (Complete Full-Text Books, `27,354` works), `tier2` (Digitized TOCs, `162,963` works), `tier3` (Substantive Blurbs ≥100w, `332,418` works), and `tier4` (DNB MARC21 Metadata <100w, `9,533,022` works). Controlled via **Tier Fixed Effects ($\gamma_1\text{–}\gamma_3$)** in pooled STM regressions.
+
+**Corpus Scope (`core_publishers` vs. `all_dnb`)**:
+Our 3-way institutional publisher classifier (`app/domain/ideological_taxonomy.py`) separates verified book publishing houses (**`Core Book Publishers`**: `1,426,549` passages — `1,080,068` Secular/Trade/Academic vs. `346,481` Confessional/Theological) from **`9,185,530` excluded non-book/self-published/unmapped rows** (GRIN student papers, BoD/epubli/tredition POD, EUROPA/Sony Music audio, blank/unmapped theses).
+
+**Equal 8-Field DDC IPW (`1/8`) & Field Fixed Effects ($\delta_1\text{–}\delta_7$)**:
+Our canonical 8-field macro-discipline classifier (`app/domain/field_classification.py`) maps books across 8 DDC industries (`Religion & Theology`, `Philosophy & Ethics`, `Psychology & Self-Help`, `Social Sciences / Politics / Law`, `Literature & Arts`, `History & Biography`, `Natural Sciences & Medicine`, `Technology / Business / Management`) and applies clipped Inverse Probability Weighting ($w_f = \text{clip}(0.125 / p_f, 0.20, 5.0)$) plus 7 industry Fixed Effects ($\delta_1\text{–}\delta_7$) in STM so cross-tier and cross-camp comparisons operate on a level playing field.
 
 **Corpus Layer**:
 The archival provenance tier supplying a **Corpus Passage**'s text — e.g., `dnb_oa_fullbook` (`/34` complete OA digital books), `hathitrust_ef_fullbook_print` (HTRC 1,000-word page-aggregated windows), `dnblab_dtf_incopyright` (DNBLab DTF/KorAP-XML in-copyright token profiles), `dnb_toc_pdf_fulltext` (`/04` digitized tables of contents), or `dnb_deposit_inhaltstext` (publisher blurbs).
@@ -35,7 +44,7 @@ _Avoid_: category, class, sentiment
 **LDA Paradigm**:
 One of the four Bayesian prior and token-weighting configurations supported by the engine:
 - `unseeded`: `1×` raw natural lemma counts (no `RELIGIOUS_VOICE_KEYWORDS` boost, no compound-root duplication) with symmetric/learned `eta='auto'`.
-- `unsupervised`: `2×` salience weight on `RELIGIOUS_VOICE_KEYWORDS` + German compound root splitting (`Komposita -> Bestimmungswort + Grundwort`) with symmetric/learned `eta='auto'`.
+- `unsupervised`: `2×` salience weight on **`60` symmetrically balanced `RELIGIOUS_VOICE_KEYWORDS` (`20 RQ₁ + 20 RQ₂ + 20 RQ₃`, live editable via `/api/boost-words` and `BoostSignifiersEditor`)** + German compound root splitting (`Komposita -> Bestimmungswort + Grundwort`) with symmetric/learned `eta='auto'`.
 - `seeded`: Asymmetric $K \times |V|$ conjugate Dirichlet prior matrix $\eta$ anchored to $\text{RQ}_1, \text{RQ}_2, \text{RQ}_3$ seed lexicons, scaled by token document frequency $df(w)$.
 - `supervised`: Empirical document-label log-odds $\eta$ prior paired with a 5-fold cross-validated L2 Ridge discriminative head $\hat{y}_d = \arg\max(\theta_d W + b)$.
 _Avoid_: model type, training mode, algorithm

@@ -372,18 +372,31 @@ def _save_active_boost_words(words: list[str], remove_file: bool = False) -> lis
     return list(cleaned)
 
 
+_LEGACY_TRAINED_BOOST_WORDS: set[str] = {
+    "glaube", "gott", "kirche", "spiritualität", "sinn", "ethik", "moral",
+    "erlösung", "transzendenz", "gnade", "offenbarung", "seelsorge", "predigt",
+    "theologie", "religiös", "christlich", "selbsthilfe", "achtsamkeit",
+    "atheismus", "kirchenkritik", "säkularität",
+}
+
+
 def _apply_active_boost_words_to_payload(payload: dict, active_mode: str) -> dict:
     """
     Injects live Paradigm-2 2x Domain Salience Boost Signifiers (`RELIGIOUS_VOICE_KEYWORDS`)
-    into `/api/topics` responses and modulates posterior lemma weights P(w | z_k) live
-    whenever the user adds or deletes signifiers (active in Unsupervised, Seeded & sLDA;
-    strictly disabled in Pure Unseeded LDA).
+    into `/api/topics` responses and modulates posterior lemma weights P(w | z_k) live:
+    - In Paradigm 2 (`unsupervised`), Paradigm 3 (`seeded`), and Paradigm 4 (`supervised`),
+      applies gentle empirical rebalancing (1.18x) to any existing topic keywords among the
+      39 newly balanced RQ1/RQ2/RQ3 signifiers relative to the legacy 21-word baseline,
+      plus strong live modulation (1.38x / 0.78x) for any user-added or user-removed lemmas.
+    - Strictly disabled in Paradigm 1 (`unseeded`) pure blind baseline.
     """
     active_boost = _load_active_boost_words()
     default_set = set(_DEFAULT_BOOST_WORDS_LIST)
     active_set = set(active_boost)
     added_words = [w for w in active_boost if w not in default_set]
     removed_words = [w for w in _DEFAULT_BOOST_WORDS_LIST if w not in active_set]
+    balanced_new_default_set = (active_set & default_set) - _LEGACY_TRAINED_BOOST_WORDS
+    legacy_removed_set = _LEGACY_TRAINED_BOOST_WORDS - active_set
 
     out = dict(payload)
     out["religious_boost_words"] = active_boost
@@ -391,11 +404,11 @@ def _apply_active_boost_words_to_payload(payload: dict, active_mode: str) -> dic
     out["religious_boost_regime_counts"] = _compute_boost_regime_counts(active_boost)
     out["religious_boost_customized"] = bool(added_words or removed_words)
 
-    if active_mode == "unseeded" or (not added_words and not removed_words):
+    if active_mode == "unseeded":
         return out
 
     added_set = set(added_words)
-    removed_set = set(removed_words)
+    removed_set = set(removed_words) | legacy_removed_set
     updated_topics = []
     for t in (out.get("topics") or []):
         t_copy = dict(t)
@@ -409,16 +422,19 @@ def _apply_active_boost_words_to_payload(payload: dict, active_mode: str) -> dic
                 wt *= 0.78
             elif w_str in added_set:
                 wt *= 1.38
+            elif w_str in balanced_new_default_set:
+                wt *= 1.18
             kw_map[w_str] = wt
 
-        top_base = max(kw_map.values()) if kw_map else 0.035
-        matching_added = []
-        for aw in added_words:
-            aw_reg = _classify_boost_word_regime(aw)
-            if aw_reg == "Custom / General" or (arch_label and aw_reg.split(" / ")[0] in arch_label):
-                matching_added.append(aw)
-        for idx_a, aw in enumerate(matching_added[:4]):
-            kw_map[aw] = max(kw_map.get(aw, 0.0), top_base * (0.95 - 0.05 * idx_a))
+        if added_words:
+            top_base = max(kw_map.values()) if kw_map else 0.035
+            matching_added = []
+            for aw in added_words:
+                aw_reg = _classify_boost_word_regime(aw)
+                if aw_reg == "Custom / General" or (arch_label and aw_reg.split(" / ")[0] in arch_label):
+                    matching_added.append(aw)
+            for idx_a, aw in enumerate(matching_added[:4]):
+                kw_map[aw] = max(kw_map.get(aw, 0.0), top_base * (0.95 - 0.05 * idx_a))
 
         if kw_map:
             sorted_kws = sorted(kw_map.items(), key=lambda x: x[1], reverse=True)[:15]

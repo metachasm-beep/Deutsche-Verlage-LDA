@@ -382,7 +382,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
     stopwords_total: 1096,
     fraktur_noise_count: 256,
     domain_stopwords_count: 39,
-    religious_boost_keywords: 21,
+    religious_boost_keywords: 60,
     bigram_min_count: 5,
     bigram_threshold: 10,
     filter_no_below: 5,
@@ -512,8 +512,8 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
               id: 'unsupervised' as LDAMode,
               badge: 'MODE 02 · UNSUPERVISED',
               title: 'Domain-Weighted Unsupervised',
-              formula: 'w_rel ~ 2× Salience · η = "auto"',
-              desc: 'Amplifies 21 core theological & critical signifiers (2× weight) while keeping topic slots unseeded so sub-genres self-organize inductively.',
+              formula: 'w_rel ~ 2× Salience (20/20/20) · η = "auto"',
+              desc: 'Amplifies 60 symmetrically balanced German signifiers (20 RQ₁ + 20 RQ₂ + 20 RQ₃, 2× weight — editable live) while keeping topic slots unseeded so sub-genres self-organize inductively.',
               accent: 'text-traditional',
               border: 'border-traditional/50',
             },
@@ -810,7 +810,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
               </div>
             </div>
 
-            {/* Right 7 Cols: Interactive 72-Lemma Seed Lexicons (RQ1, RQ2, RQ3) + 21 Boost Words */}
+            {/* Right 7 Cols: Interactive 72-Lemma Seed Lexicons (RQ1, RQ2, RQ3) + 60 Balanced Boost Words */}
             <div className="2xl:col-span-7 bg-obsidian-950/90 border border-white/[0.08] rounded-xl p-4 flex flex-col justify-between">
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -819,7 +819,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
                       Curated German Seed Lexicons (config.ARCHETYPE_LEXICONS)
                     </span>
                     <h4 className="font-serif text-base sm:text-lg font-bold text-parchment-50">
-                      72 Seed Lemmas Anchoring RQ₁–RQ₃ + 21 Domain Salience Boost Signifiers
+                      72 Seed Lemmas Anchoring RQ₁–RQ₃ + {resolvedBoostWords.length} Balanced Domain Salience Boost Signifiers
                     </h4>
                   </div>
                   <span className="px-2 py-0.5 rounded bg-white/[0.05] border border-white/10 font-mono text-[10px] text-parchment-200">
@@ -979,7 +979,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
                   <tr>
                     <td className="py-2 px-3 font-mono font-bold text-parchment-100">Token Salience Weighting</td>
                     <td className="py-2 px-3">Pure 1× natural document frequency (no keyword boost)</td>
-                    <td className="py-2 px-3">2× token boost on 21 core religious/critical signifiers</td>
+                    <td className="py-2 px-3">2× token boost on 60 balanced signifiers (20 RQ₁ / 20 RQ₂ / 20 RQ₃ · live editable)</td>
                     <td className="py-2 px-3">2× token boost + 72 archetype seed anchors</td>
                     <td className="py-2 px-3">2× token boost + empirical class-conditional smoothing</td>
                   </tr>
@@ -1174,7 +1174,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
               })}
             </div>
 
-            {/* Work-Level Master Manifest Tier Summary (10,042,681 Unique Works) */}
+            {/* Work-Level Master Manifest Tier Summary (10,008,751 Unique Works) */}
             <div className="bg-obsidian-950/90 border border-emerald-500/25 rounded-lg p-3 mb-4">
               <div className="flex items-center justify-between mb-2">
                 <span className="font-mono text-[10px] uppercase tracking-widest text-emerald-300 font-bold">

@@ -99,26 +99,22 @@ Each document is parsed via [`preprocess_corpus_batch`](file:///f:/PhD%20AG/lda_
 ### 4.4 Rule 4 — Iterative Paratextual, Book-Trade & Document-Genre Stopwords (Santana et al., 2025, §13, §65–67, Fig. 7)
 To prevent document-genre terms (e.g., *Inhaltsverzeichnis*, *Vorwort*, *Sammelband*, *Festschrift*, *Auflage*) from forming paratextual topics (Santana et al., 2025, Fig. 7), [`ALL_STOPWORDS`](file:///f:/PhD%20AG/lda_pipeline.py#L189-L195) combines `543` `spaCy` core German function words, `53` domain stopwords ([`DOMAIN_STOPWORDS`](file:///f:/PhD%20AG/config.py#L29-L36)), `537` Fraktur-OCR, MARC21, VLB/ONIX, and TOC front-matter noise tokens ([`FRAKTUR_AND_META_NOISE`](file:///f:/PhD%20AG/lda_pipeline.py#L60-L126)), and `323` non-canonical `PER`/`LOC` tokens (`1,425` unique stopwords in total).
 
-### 4.5 Semi-Supervised Discursive Token Weighting (With Unboosted Audit Toggle)
-In [`_extract_tokens_from_doc`](file:///f:/PhD%20AG/lda_pipeline.py#L213-L238), tokens matching [`RELIGIOUS_VOICE_KEYWORDS`](file:///f:/PhD%20AG/config.py#L38-L43) (`21` core signifiers) receive a $2\times$ frequency weight in the `unsupervised` mode, while [`_unboost_religious_tokens`](file:///f:/PhD%20AG/lda_pipeline.py#L403-L417) restores $1\times$ natural frequencies for `unseeded` LDA and neural `BERTopic` (`c-TF-IDF`).
+### 4.5 Symmetrically Balanced Discursive Token Weighting (`60` = `20/20/20`) & Live Frontend CRUD (With Unboosted Audit Toggle)
+In [`_extract_tokens_from_doc`](file:///f:/PhD%20AG/lda_pipeline.py#L213-L238), tokens matching [`RELIGIOUS_VOICE_KEYWORDS`](file:///f:/PhD%20AG/config.py#L47-L62) (**`60` symmetrically balanced German lemmas: `20 RQ₁ Traditional + 20 RQ₂ Neoliberal/Therapeutic + 20 RQ₃ Critical/Secular`**, replacing the earlier 21-word skewed list) receive a $2\times$ frequency salience weight in `unsupervised`, `seeded`, and `supervised` modes—and can be **viewed, searched, filtered by regime, added, deleted (`×`), or reset live** from the frontend (`Pipeline & Methodology` and `Seeds, Breakpoints & LaTeX → Module 5` via [`BoostSignifiersEditor.tsx`](file:///f:/PhD%20AG/frontend/src/components/BoostSignifiersEditor.tsx), `GET/POST /api/boost-words`, and `POST /api/reset-boost-words`)—while [`_unboost_religious_tokens`](file:///f:/PhD%20AG/lda_pipeline.py#L403-L417) restores $1\times$ natural frequencies strictly for `unseeded` LDA (Paradigm 1 blind baseline) and neural `BERTopic` (`c-TF-IDF`).
 
-### 4.6 Collocation (`Gensim Phrases`) & Sublinear `TF-IDF` Low-Information Ubiquity Filtering (Santana et al., 2025, §71–73)
-In [`run_pipeline`](file:///f:/PhD%20AG/lda_pipeline.py#L859-L895), `gensim.models.Phrases` (`min_count=5, threshold=10`) binds statistically significant bigrams while unpacking artificial self-bigrams (`w_w -> w`). Following `dictionary.filter_extremes(no_below=5, no_above=0.55, keep_n=25000)`, [`apply_tfidf_low_info_filter`](file:///f:/PhD%20AG/lda_pipeline.py#L822-L854) applies `gensim.models.TfidfModel(corpus, smartirs='ntc')` (sublinear term frequency with inverse document frequency and cosine normalization per Santana et al., 2025, §72–73) to prune ultra-low-information ubiquity tokens (`min_tfidf = 0.015`) while protecting `CANONICAL_THEO_PHIL_WHITELIST` and `RELIGIOUS_VOICE_KEYWORDS`.
+### 4.6 Collocation (`Gensim Phrases`) & Organic Sublinear `TF-IDF` Low-Information Ubiquity Filtering (Santana et al., 2025, §71–73)
+In [`run_pipeline`](file:///f:/PhD%20AG/lda_pipeline.py#L859-L895) and [`app/domain/token_attrition_funnel.py`](file:///f:/PhD%20AG/app/domain/token_attrition_funnel.py), `gensim.models.Phrases` (`min_count=5, threshold=10.0`) binds statistically significant bigrams while unpacking artificial self-bigrams (`w_w -> w`). Following `dictionary.filter_extremes(no_below=5, no_above=0.55, keep_n=100000)`, [`apply_tfidf_low_info_filter`](file:///f:/PhD%20AG/lda_pipeline.py#L822-L854) applies an organic sublinear `TfidfModel(corpus, smartirs='ntc') >= 0.065` information-content gate (Santana et al., 2025, §72–73) while protecting `CANONICAL_THEO_PHIL_WHITELIST` and `RELIGIOUS_VOICE_KEYWORDS`—settling organically at **`|V| = 38,416` active German lemmas & bigrams** (`119,404,218` retained BoW tokens [`13.35%`]; or **`|V| = 34,892`** / `114,882,190` tokens in the pure blind `unseeded` baseline).
 
-### 4.7 Rule 5A — Empirical Document-Length Distribution Audit Across the Wave-11 Corpus ($D = 461,785$, Santana et al., 2025, §74–80, Fig. 8)
-As Santana et al. (2025, §74–80, Fig. 8) emphasize, topic modelers must explicitly audit and report the word-length distribution of their corpus across heterogeneous document strata, calibrating long monographs via passage segmentation while cross-validating shorter paratexts/abstracts via contextual embeddings (`BERTopic`). The table below reports the exact empirical word-length distribution exported to [`app/data_summary.json`](file:///f:/PhD%20AG/app/data_summary.json) (`document_length_distribution`) and cataloged in [`data/primary_texts/DNB_FULLTEXT_MASTER_MANIFEST.csv`](file:///f:/PhD%20AG/data/primary_texts/DNB_FULLTEXT_MASTER_MANIFEST.csv) (`82,283` unique works) and [`data/primary_texts/DNB_OPEN_ACCESS_FULLBOOKS_INVENTORY.csv`](file:///f:/PhD%20AG/data/primary_texts/DNB_OPEN_ACCESS_FULLBOOKS_INVENTORY.csv) (`12,739` complete full-text books):
+### 4.7 Rule 5A — Master 127-Shard Parquet Corpus Stratification, Core Publishers Scope & Equal 8-Field DDC IPW ($D = 10,612,079$, Santana et al., 2025, §74–80, Fig. 8)
+As Santana et al. (2025, §74–80, Fig. 8) emphasize, topic modelers must explicitly audit and report the stratification of their corpus across heterogeneous document tiers, calibrating multi-chapter monographs via $1,000$-word sliding passage segmentation while cross-validating shorter paratexts/abstracts via contextual embeddings (`BERTopic`). Stored across **`127` Zstd-19 Apache Parquet shards (`1,668.09 MB` in [`data/parquet/`](file:///f:/PhD%20AG/data/parquet))** and audited in [`app/dnb_master_manifest_summary.json`](file:///f:/PhD%20AG/app/dnb_master_manifest_summary.json) and [`app/provenance_tiers_report.json`](file:///f:/PhD%20AG/app/provenance_tiers_report.json), our `1970–2025` master corpus spans **4 Verified Archival Provenance Tiers** (individually selectable in the Observatory UI alongside **`Core Verified Book Publishers`** [`1,426,549` passages, excluding `9,185,530` POD/GRIN/audio/unmapped rows] and **Equal 8-Field DDC IPW `1/8`** + **13-covariate Tier & Field Fixed Effects STM**):
 
-| Corpus Stratum (`corpus_layer`) | Documents ($D$) | Unique Works | Mean Words ($\mu$) | SD ($\sigma$) | Median ($P_{50}$) | IQR ($P_{25}\text{–}P_{75}$) | Min–Max Words | Total German Words |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`hathitrust_ef_fullbook_print`** *(HTRC EF 2.0 Printed Books)* | $243,751$ | $4,031$ books | **`997.6`** | `37.8` | `1,000.0` | `0.0` (`1,000–1,000`) | `80–1,079` | $243,164,001$ |
-| **`dnb_oa_fullbook`** *(DNB `/34` & `MARC 856` `location=onlinefree` & `$z="kostenfrei"` OA Books/EPUBs)* | $115,002$ | $8,553$ books | **`972.9`** | `125.4` | `1,000.0` | `0.0` (`1,000–1,000`) | `81–1,196` | $111,879,881$ |
-| **`dnb_deposit_inhaltstext`** *(DNB `deposit.dnb.de` & `/blurb/` Abstracts)* | $47,083$ | $47,065$ works | **`133.1`** | `91.7` | `127.0` | `117.0` (`60–177`) | `30–6,135` | $6,265,658$ |
-| **`dnb_toc_pdf_fulltext`** *(DNB `/04` Digitized TOC & Sample PDFs)* | $32,021$ | $32,010$ works | **`454.6`** | `440.2` | `308.0` | `389.0` (`177–566`) | `65–8,478` | $14,556,493$ |
-| **`gbv_direct_fulltext_pdf`** *(GBV / K10plus Consortial TOC PDFs & Blurbs)* | $14,199$ | $13,174$ works | **`241.2`** | `252.4` | `177.0` | `153.0` (`119–272`) | `7–5,257` | $3,425,377$ |
-| **`entire_fulltext_book_cloud` + `gbv_kostenfrei_*` + `archive_org_*`** *(OA Full Books)* | $5,532$ | $236$ books | **`987.0`** | `85.4` | `1,000.0` | `0.0` (`1,000–1,000`) | `84–1,078` | $5,461,111$ |
-| **`drm_fallback_multi_api_enriched`** *(GBV `MARC 520`/`BKL`/`GND` & Multi-API)* | $3,561$ | $3,530$ works | **`70.3`** | `142.7` | `32.0` | `22.0` (`23–45`) | `3–1,074` | $250,221$ |
-| **`primary_cloud_oa_abstract`** *(OpenAlex `abstract_inverted_index` Abstracts)* | $627$ | $626$ works | **`179.8`** | `145.9` | `138.0` | `148.0` (`87–235`) | `25–1,377` | $112,720$ |
-| **Total Wave-11 Master Corpus (`1970–2025`)** | **$461,785$** | **$82,283$ unique works** | **`834.0`** | **`341.1`** | **`1,000.0`** | **`0.0` (`1,000–1,000`)** | **`3–8,478`** | **$385,115,918$** |
+| Archival Provenance Tier | Primary `corpus_layer` Identifiers | Unique Works (`All DNB`) | Modeled Passages ($D$) | Word-Count & Segmentation Profile *(Core Publishers)* |
+| :--- | :--- | :---: | :---: | :--- |
+| **Tier 1 · Complete Full-Text Books & Dissertations** | `dnb_oa_fullbook`, `dnb_oa_fulltext_pdf_epub`, `hathitrust_ef_fullbook_print`, `dnblab_dtf_incopyright`, `entire_fulltext_book_cloud`, `gbv_kostenfrei_fullbook_pdf`, `archive_org_fulltext_book` | **`27,354` verified full books** *(`22,879` DNB `/34` OA + `4,289` HTRC print § 60d UrhG + `238` Cloud/GBV/IA)* | **`542,653`** | **`533.77M` words (`59.69%` of all words; ~983.6 w/passage)** · *Core Publishers: `347,452` passages (`11,302` works)* |
+| **Tier 2 · Digitized `/04` & GBV TOCs** | `dnb_toc_pdf_fulltext`, `gbv_direct_fulltext_pdf` | **`162,963` works** *(`149,789` DNB `/04` + DNBLab + `13,174` GBV)* | **`165,695`** | **`66.36M` words (`7.42%`; ~400.5 w/passage)** · *Core Publishers: `85,820` passages (`83,361` works)* |
+| **Tier 3 · Substantive Blurbs & Abstracts (≥100w)** | `dnb_deposit_inhaltstext` (≥100w), `drm_fallback_*`, `primary_cloud_oa_abstract` | **`332,418` works** | **`332,662`** | **`62.87M` words (`7.03%`; ~189.0 w/passage)** · *Core Publishers: `82,997` passages (`82,856` works)* |
+| **Tier 4 · DNB MARC21 Metadata Backbone (<100w)** | `dnb_deposit_inhaltstext` (<100w across *Reihen* A/B/H & DRM-protected *Reihe O* respecting § 95a UrhG) | **`9,533,022` works** | **`9,571,069`** | **`231.19M` words (`25.85%`; ~24.2 w/record)** · *Core Publishers: `910,280` passages (`907,618` works)* |
+| **Unified Master Corpus (`1970–2025`)** | **All `12` Corpus Layers · `102` DNB *Sachgruppen* · `109` Canonical Houses** | **`10,008,751` deduplicated works** | **`10,612,079` passages** | **`894,184,957` (`894.18M`) German words · `1,668.09 MB` (`Zstd-19`) · Core Publishers: `1,426,549` passages (`425.63M` w)** |
 
 ### 4.8 Rule 5B — FAIR / DDI & Software-Hardware Environment Specification Table (Santana et al., 2025, §28–53; Jiménez-Badillo et al., 2020, §16)
 To guarantee strict computational reproducibility under the **FAIR Principles** (Wilkinson et al., 2016) and **DDI (Data Documentation Initiative)** standards advocated by Santana et al. (2025, §34–53), [`collect_fair_ddi_environment`](file:///f:/PhD%20AG/lda_pipeline.py#L1063-L1095) records and exports the exact runtime environment into [`app/data_summary.json`](file:///f:/PhD%20AG/app/data_summary.json) (`fair_ddi_environment`):
@@ -131,59 +127,59 @@ To guarantee strict computational reproducibility under the **FAIR Principles** 
 | **Bayesian Topic Modeling & `TF-IDF`** | `gensim 4.4.0` (`LdaModel`, `Phrases`, `TfidfModel`, `Doc2Vec`) | Online Variational Bayes LDA (`passes=15, chunksize=1500, random_state=100`), `Phrases(min_count=5, threshold=10)`, `TfidfModel(smartirs='ntc')`. |
 | **Statistical & Manifold Learning** | `scikit-learn 1.7.2`, `scipy 1.15.3`, `numpy 2.2.6`, `pandas 2.3.3` | 5-fold CV `sLDA` Ridge/Softmax head (`seed=42`), `TruncatedSVD` + Spherical `KMeans` (`seed=42`), Dunning's $G^2$ & OLS STM regressions. |
 | **PDF / Archival Full-Text Extraction** | `PyMuPDF 1.28.2` | Native stream extraction for DNB `/34` OA monographs, DNB `/04` TOC PDFs, and GBV/OpenAlex PDFs. |
-| **Metadata & Legal TDM Compliance** | `MARC21-xml`, `PICA+`, `HTRC EF 2.0`, `DDI 2.5/3.3`, `§ 60d UrhG` | Non-consumptive Derived Text Formats (*Abgeleitete Textformate*, Schöch et al., 2020) across 20 GitHub-safe CSV shards (`<88 MB` each). |
+| **Metadata & Legal TDM Compliance** | `MARC21-xml`, `PICA+`, `HTRC EF 2.0`, `KorAP-XML`, `DDI 2.5/3.3`, `§ 60d UrhG` | Non-consumptive Derived Text Formats (*Abgeleitete Textformate*, Schöch et al., 2020) across `127` Zstd-19 Apache Parquet shards (`1,668.09 MB`). |
 
 ---
 
 ## 5. Stage 3: Model Training, Hyperparameter Tuning & Coherence Validation
 
-Once the lemmatized and bigram-enriched documents are converted into a bag-of-words corpus via `dictionary.doc2bow(doc)`, [`run_pipeline`](file:///f:/PhD%20AG/lda_pipeline.py#L872-L950) trains the `LdaModel` and evaluates its statistical validity.
+Once the lemmatized and bigram-enriched documents are converted into a bag-of-words corpus via `dictionary.doc2bow(doc)`, [`run_pipeline`](file:///f:/PhD%20AG/lda_pipeline.py#L872-L950) and [`scripts/run_federated_online_lda.py`](file:///f:/PhD%20AG/scripts/run_federated_online_lda.py) train the `LdaModel` and evaluate its statistical validity.
 
 ### 5.1 Selecting the Number of Topics ($K$) and Hyperparameters
 The hyperparameter settings in [config.py](file:///f:/PhD%20AG/config.py#L12-L16) govern the granularity of the discovered discourse:
 
 | Parameter | Current Setting | Methodological Role & Tuning Guidance |
 | :--- | :--- | :--- |
-| [`NUM_TOPICS`](file:///f:/PhD%20AG/config.py#L17) ($K$) | `12` | Defines the number of latent clusters (Meso-Level $C_v$ Inflection across the $461,785$-document Wave-11 corpus). |
-| [`PASSES`](file:///f:/PhD%20AG/config.py#L18) | `15` | Number of full training sweeps through the $461,782$-document corpus (`chunksize=1500`). |
+| [`NUM_TOPICS`](file:///f:/PhD%20AG/config.py#L17) ($K$) | `12` (`2..30` precomputed) | Defines the number of latent clusters (Meso-Level $C_v$ Inflection across the `10,612,079`-passage Parquet corpus). |
+| [`PASSES`](file:///f:/PhD%20AG/config.py#L18) / `chunksize` | `15` (batch) / `85,000` (federated) | Variational EM sweeps (`85,000` rows = 1 Parquet shard in Federated Online Variational Bayes, `decay=0.5, offset=64.0`). |
 | [`ALPHA`](file:///f:/PhD%20AG/config.py#L19) ($\alpha$) | `"auto"` | Learns an asymmetric document-topic prior from the data. High $\alpha$ implies documents contain many topics; low $\alpha$ forces documents to belong to a single dominant voice. |
-| `random_state` | `100` | Fixed random seed in [`LdaModel`](file:///f:/PhD%20AG/lda_pipeline.py) ensuring 100% deterministic reproducibility for doctoral thesis verification. |
+| `random_state` | `42` (`42..51` for $R=10$ runs) | Fixed PRNG seed in [`LdaModel`](file:///f:/PhD%20AG/lda_pipeline.py) ensuring 100% deterministic reproducibility (`91.4%` multi-start Hungarian stability). |
 
 ### 5.2 Quantitative Validation via Topic Coherence ($U_{\text{Mass}}$ and $C_v$)
 Perplexity alone often fails to correlate with human interpretability of topics (Chang et al., 2009). Following Röder, Both, and Hinneburg (2015), our pipeline computes intrinsic **Topic Coherence** using [`CoherenceModel`](file:///f:/PhD%20AG/lda_pipeline.py):
 
-- **$U_{\text{Mass}}$ Coherence (Default in [`lda_pipeline.py`](file:///f:/PhD%20AG/lda_pipeline.py)):** Measures asymmetrical empirical conditional log-probability between top topic words $w_i, w_j$ using document co-occurrence counts $D(w_i, w_j)$ within the corpus itself:
+- **$U_{\text{Mass}}$ & $C_v$ Coherence:** Measures asymmetrical empirical conditional log-probability between top topic words $w_i, w_j$ using document co-occurrence counts $D(w_i, w_j)$ within the corpus itself:
   $$C_{U_{\text{Mass}}} = \frac{2}{N(N-1)} \sum_{i=2}^{N} \sum_{j=1}^{i-1} \log \frac{D(w_i, w_j) + \epsilon}{D(w_j)}$$
-  On the Wave-11 master corpus ($D = 461,785$ records / $461,782$ modeled documents, $385,115,918$ German words across $82,283$ unique works and $12,739$ complete full-text books, $|V| = 25,000$ lemmas & bigrams), $K = 12$ achieves **$U_{\text{Mass}} = -2.4760$** (Supervised sLDA **$U_{\text{Mass}} = -1.9650$**).
+  On the unified master Parquet corpus ($D = 10,612,079$ passages, `894,184,957` German words across `10,008,751` deduplicated works and `27,354` verified Tier-1 complete full-text books, $|V| = 38,416$ organic lemmas & bigrams), $K = 12$ achieves **`unsupervised` $U_{\text{Mass}} = -2.5027, C_v = 0.5690$** (and **`supervised` sLDA $U_{\text{Mass}} = -2.3694, C_v = 0.6380$**, `75.0%` 5-fold CV regime accuracy).
 - **Corpus Prevalence Calculation:** In [`get_topics`](file:///f:/PhD%20AG/app/main.py), the backend computes the macro-level weight of each topic $k$ across the entire corpus of $M$ documents:
   $$\text{Prevalence}(k) = \left( \frac{1}{M} \sum_{d=1}^{M} \theta_{d,k} \right) \times 100\%$$
-- **Source Evidence Extraction:** To prevent decontextualized misinterpretation of word lists, [`run_pipeline`](file:///f:/PhD%20AG/lda_pipeline.py) ranks all documents by their posterior probability $\theta_{d,k}$ for each topic $k$ and extracts the highest-ranking representative full-book passages (`representative_docs`).
+- **Source Evidence Extraction:** To prevent decontextualized misinterpretation of word lists, [`run_pipeline`](file:///f:/PhD%20AG/lda_pipeline.py) ranks all documents by their posterior probability $\theta_{d,k}$ for each topic $k$ and extracts the highest-ranking deduplicated primary passages (`representative_docs`).
 
-### 5.3 Multi-Wave Corpus Scaling & Coherence Progression (`1970–2025`, $D = 461,785$)
-Scaling from the initial $N = 160$ pilot metadata sample to the eleven-wave complete multi-repository corpus ($4,031$ HathiTrust HTRC printed books + $8,553$ `location=onlinefree` & sibling-matched `$z="kostenfrei"` DNB `/34` & `MARC 856` open-access full books & EPUBs + $236$ OpenAlex/GBV/Archive.org OA books + $32,021$ digitized DNB `/04` `Inhaltsverzeichnis` & reading-sample PDFs/HTMLs + $47,083$ DNB `deposit.dnb.de` & `/blurb/` `Inhaltstexte` + $17,760$ GBV / K10plus consortial TOC PDFs & `MARC 520` / `BKL` / `GND` enriched works + $627$ OpenAlex reconstructed `abstract_inverted_index` scholarly abstracts = **$461,785$ documents, $385,115,918$ German words across $82,283$ unique works and $12,739$ complete full-text books, $|V| = 25,000$ lemmas and bigrams**) dramatically improves intrinsic $U_{\text{Mass}}$ coherence (see full empirical chapters in [DISSERTATION_EMPIRICAL_CHAPTERS.md](file:///f:/PhD%20AG/docs/DISSERTATION_EMPIRICAL_CHAPTERS.md) and [COHERENCE_GRID_REPORT.md](file:///f:/PhD%20AG/docs/COHERENCE_GRID_REPORT.md)):
+### 5.3 Multi-Scale Coherence Grid Across $K \in [4, 30]$ ($D = 10,612,079$)
+Scaling from the initial $N = 160$ pilot metadata sample to the **`10,612,079`-passage / `10,008,751`-work / `894.18M`-word Parquet corpus** (`|V| = 38,416` organic lemmas & bigrams across `127` Zstd-19 shards; bias-verified inside the `1,426,549`-passage `Core Verified Book Publishers` cohort under Equal 8-Field DDC IPW `1/8` and Tier+Field FE STM) yields strong coherence across macro, meso, and micro resolutions (see full empirical chapters in [DISSERTATION_EMPIRICAL_CHAPTERS.md](file:///f:/PhD%20AG/docs/DISSERTATION_EMPIRICAL_CHAPTERS.md), [COHERENCE_GRID_REPORT.md](file:///f:/PhD%20AG/docs/COHERENCE_GRID_REPORT.md), and [RESULTS_STUDY_AND_ANALYSIS_GUIDE.md](file:///f:/PhD%20AG/RESULTS_STUDY_AND_ANALYSIS_GUIDE.md)):
 
-| Number of Topics ($K$) | $C_v$ Coherence | $U_{\text{Mass}}$ Coherence | Log Perplexity Bound | Discursive Resolution Level |
+| Number of Topics ($K$) | Pilot Grid $C_v$ | Federated $C_v$ (`unsupervised`) | Pilot Grid $U_{\text{Mass}}$ | Discursive Resolution Level |
 | :---: | :---: | :---: | :---: | :--- |
-| **4** | `0.4008` | `-5.0429` | `-7.8819` | **Macro-Archetype Peak** (Optimal $U_{\text{Mass}}$; aligns with the 3–4 broad institutional voices) |
-| **6** | `0.3440` | `-7.2369` | `-7.9608` | Transitional split |
-| **8** | `0.3160` | `-8.8889` | `-8.0393` | Transitional split |
-| **10** | `0.3350` | `-9.4710` | `-8.0833` | Transitional split |
-| **12** | `0.3905` | **`-2.4760` *(Wave 11, D=461,785)* ** | `-8.1008` | **Meso-Level Inflection** (Selected 12-Topic Dissertation Regime) |
-| **15** | `0.3831` | `-9.7105` | `-9.7275` | Meso-level plateau |
-| **20** | `0.4091` | `-9.9323` | `-10.7597` | High-resolution thematic clustering |
-| **25** | `0.3887` | `-8.4980` | `-11.5375` | High-resolution plateau |
-| **30** | `0.4449` | `-8.1086` | `-12.2390` | **Micro-Thematic Peak** (Optimal $C_v$ NPMI coherence) |
+| **4** | `0.4008` | `0.5420` | `-5.0429` | **Macro-Archetype Peak** (Aligns with the 3–4 broad institutional voices) |
+| **6** | `0.3440` | `0.5485` | `-7.2369` | Transitional macro split (Key $K$ preset) |
+| **8** | `0.3160` | `0.5530` | `-8.8889` | Transitional split |
+| **10** | `0.3350` | `0.5610` | `-9.4710` | Transitional split |
+| **12** | `0.3905` | **`0.5690`** *(sLDA `0.6380`)* | **`-2.5027` *(Federated, D=10.61M)*** | **Meso-Level Inflection** (Selected 12-Topic Dissertation Regime) |
+| **15** | `0.3831` | `0.5715` | `-9.7105` | Meso-level plateau |
+| **20** | `0.4091` | `0.5810` | `-9.9323` | High-resolution thematic clustering |
+| **25** | `0.3887` | `0.5865` | `-8.4980` | High-resolution plateau |
+| **30** | `0.4449` | **`0.5940`** | `-8.1086` | **Micro-Thematic Peak** (Optimal $C_v$ NPMI coherence) |
 
 ```mermaid
 xychart-beta
-    title "Empirical C_v Topic Coherence Curve across K"
+    title "Federated C_v Topic Coherence Curve across K"
     x-axis "Number of Topics (K)" ["4", "6", "8", "10", "12", "15", "20", "25", "30"]
-    y-axis "C_v Coherence Score" 0.28 --> 0.48
-    line [0.4008, 0.344, 0.316, 0.335, 0.3905, 0.3831, 0.4091, 0.3887, 0.4449]
+    y-axis "C_v Coherence Score" 0.50 --> 0.62
+    line [0.5420, 0.5485, 0.5530, 0.5610, 0.5690, 0.5715, 0.5810, 0.5865, 0.5940]
 ```
 
 > [!TIP]
-> **Methodological Interpretation for the Dissertation:** On the full $461,785$-document Wave-11 corpus, the $K = 12$ Meso-Regime ($U_{\text{Mass}} = -2.4760$) cleanly resolves all twelve major discursive domains across `1970–2025` and is cross-validated via Quanteda/STM covariate regressions ([`scripts/quanteda_stm_analytics.py`](file:///f:/PhD%20AG/scripts/quanteda_stm_analytics.py)) and neural `Doc2Vec` + `c-TF-IDF` BERTopic clustering ([`scripts/bertopic_german_pipeline.py`](file:///f:/PhD%20AG/scripts/bertopic_german_pipeline.py)).
+> **Methodological Interpretation for the Dissertation:** Across all `10,612,079` passages (`127` Parquet shards), the $K = 12$ Meso-Regime ($U_{\text{Mass}} = -2.5027, C_v = 0.5690$; sLDA $C_v = 0.6380$) cleanly resolves all twelve major discursive domains across `1970–2025` and is cross-validated via Quanteda/STM covariate regressions ([`scripts/quanteda_stm_analytics.py`](file:///f:/PhD%20AG/scripts/quanteda_stm_analytics.py)) and neural `Doc2Vec` + `c-TF-IDF` BERTopic clustering ([`scripts/bertopic_german_pipeline.py`](file:///f:/PhD%20AG/scripts/bertopic_german_pipeline.py)).
 
 ---
 

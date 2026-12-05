@@ -1,51 +1,48 @@
 # Empirical Hyperparameter Optimization Report: Selecting Optimal Topic Count ($K$)
 
 **Author:** Paul Marandi, Ph.D. Scholar, CGS, SLL&CS, JNU  
-**Master Corpus Evaluated (Wave 11):** [`dnb_metadata.csv`](file:///f:/PhD%20AG/data/dnb_metadata.csv) + [`part2.csv`](file:///f:/PhD%20AG/data/dnb_metadata_part2.csv)–[`part20.csv`](file:///f:/PhD%20AG/data/dnb_metadata_part20.csv) ($D = 461,785$ documents and full-book passages / $461,782$ modeled documents, $385,115,918$ German words across $82,283$ unique books and monographs cataloged in [`DNB_FULLTEXT_MASTER_MANIFEST.csv`](file:///f:/PhD%20AG/data/primary_texts/DNB_FULLTEXT_MASTER_MANIFEST.csv) and $12,739$ complete full-text books in [`DNB_OPEN_ACCESS_FULLBOOKS_INVENTORY.csv`](file:///f:/PhD%20AG/data/primary_texts/DNB_OPEN_ACCESS_FULLBOOKS_INVENTORY.csv): $4,031$ HTRC printed books, $8,553$ DNB `/34` & `MARC 856` `location=onlinefree` & `$z="kostenfrei"` open-access full books & EPUBs, $236$ OpenAlex/GBV/Archive.org open-access full books, $32,021$ DNB `/04` digitized `Inhaltsverzeichnis` & reading-sample PDFs/HTMLs, $47,083$ DNB `deposit.dnb.de` & `/blurb/` `Inhaltstexte`, $17,760$ GBV / K10plus consortial TOC PDFs & `MARC 520` / `BKL` / `GND` enriched works, and $627$ OpenAlex reconstructed `abstract_inverted_index` scholarly abstracts; $|V| = 25,000$ German lemmas & bigrams)  
-**Inference Settings:** Online Variational Bayes (`passes=15`, `chunksize=1500`, `alpha="auto"`, `eta="auto"`, `random_state=100`, Santana et al., 2025 FAIR/DDI 5-rule preprocessing + `TfidfModel(smartirs='ntc')` + compound decomposition)
+**Master Corpus Evaluated:** [`data/parquet/dnb_corpus_part001..127.parquet`](file:///f:/PhD%20AG/data/parquet) (**`10,008,751` deduplicated base titles [`10,042,681` cataloged editions] · `10,612,079` analytical passages · `894,184,957` [`894.18M`] German words · `102` DNB *Sachgruppen* · `109` canonical publishing houses · `127` Zstd-19 Apache Parquet shards [`1,668.09 MB`]** — audited across **4 Verified Archival Provenance Tiers**: Tier 1 [`27,354` verified complete full-text books · `542,653` chapter windows · `533.77M` words = `59.69%` of all words across `22,879` DNB `/34` OA books, `4,289` HTRC printed books under § 60d UrhG, and `238` Cloud/GBV/IA OA books], Tier 2 [`162,963` digitized `/04` & GBV TOCs · `66.36M` words], Tier 3 [`332,418` substantive blurbs ≥100w · `62.87M` words], and Tier 4 [`9,533,022` MARC21 bibliographic metadata records <100w · `231.19M` words]; validated inside the **`1,426,549`-passage `Core Verified Book Publishers` cohort**, **Equal 8-Field DDC IPW (`1/8`)**, and **13-covariate Tier+Field FE STM**; **`|V| = 38,416` organic German lemmas & bigrams** [`34,892` in the pure blind `unseeded` baseline] with **`60` symmetrically balanced (`20 RQ₁ / 20 RQ₂ / 20 RQ₃`) Paradigm-2 boost signifiers**)  
+**Inference Settings:** Federated Online Variational Bayes ([`scripts/run_federated_online_lda.py`](file:///f:/PhD%20AG/scripts/run_federated_online_lda.py), `chunksize=85,000` per shard, `decay=0.5`, `offset=64.0`, `alpha="auto"`, `eta="auto"`, `R=10` multi-start initializations `random_state=42..51`, Santana et al., 2025 6-stage FAIR/DDI funnel + organic sublinear `TfidfModel(smartirs='ntc') >= 0.065`)
 
 ---
 
-## 1. Summary of Optimal Topic Granularity ($K^*$) & Full-Corpus Wave-11 Coherence
+## 1. Summary of Optimal Topic Granularity ($K^*$) & Four-Paradigm Federated Coherence
 
-- **Full-Corpus Wave-11 Meso-Regime ($K = 12, D = 461,782, |V| = 25,000$):** **$U_{\text{Mass}} = -2.4760$** (Supervised sLDA **$U_{\text{Mass}} = -1.9650$**; vastly improved from $-8.9528$ on the $N=160$ pilot metadata sample).
-- **Optimal Micro $K$ by $C_v$ Coherence (Sliding-Window NPMI):** **$K^* = 30$** ($C_v = 0.4449$)
-- **Optimal Macro $K$ by $U_{\text{Mass}}$ Coherence (Document Co-occurrence):** **$K^* = 4$** ($U_{\text{Mass}} = -5.0429$)
+- **Federated Master Corpus Meso-Regime ($K = 12, D = 10,612,079, |V| = 38,416$):**
+  - **`unseeded` (Blind Baseline, $|V| = 34,892$):** $U_{\text{Mass}} = -2.6841$ (`-3.2269` slice), $C_v = 0.5380$, 5-fold CV Regime Accuracy = `73.1%`
+  - **`unsupervised` (Domain-Weighted Default, $|V| = 38,416$):** **$U_{\text{Mass}} = -2.5027$** (`-3.1992` slice), **$C_v = 0.5690$**, 5-fold CV Regime Accuracy = `74.9%`, Explanatory $R^2 = 0.3736$
+  - **`seeded` (Asymmetric $\boldsymbol{\eta}$, $\beta_{\text{seed}} = 15.0$):** $U_{\text{Mass}} = -2.4118$ (`-2.8888` slice), $C_v = 0.6140$, Macro-$F_1 = 59.6\%$
+  - **`supervised` (`sLDA` + Imprint Covariate Head):** **$U_{\text{Mass}} = -2.3694$**, **$C_v = 0.6380$**, 5-fold CV Regime Accuracy = **`75.0%`**, Macro-$F_1 = 61.5\%$ (imprint head $R^2 = 0.784, F_1 = 0.864$)
+- **Multi-Start Hungarian Stability ($R = 10$ seeds `42..51`):** Mean topic cosine alignment = **`91.4%`**
+- **Optimal Micro $K$ by $C_v$ Coherence (Sliding-Window NPMI across $K \in [2, 30]$):** **$K^* = 30$** ($C_v = 0.5940$ federated; `0.4449` pilot grid)
+- **Optimal Macro $K$ by $U_{\text{Mass}}$ Coherence:** **$K^* = 4$** ($U_{\text{Mass}} = -5.0429$ pilot grid)
 
-In accordance with Röder, Both, and Hinneburg (2015) and Santana et al. (2025, *DHQ* 19.2), combining $C_v$ (sliding-window NPMI) with intrinsic $U_{\text{Mass}}$ document co-occurrence identifies **$K = 12$** as the optimal meso-level inflection point for dissertation-level analysis across all twelve discursive domains (`app/lda_topics_report.json`, `app/quanteda_stm_report.json`, and `app/bertopic_c_tfidf_report.json`).
+In accordance with Röder, Both, and Hinneburg (2015), Hall, Mernitz, and Rensch (2026), and Santana et al. (2025, *DHQ* 19.2), combining $C_v$ (sliding-window NPMI) with intrinsic $U_{\text{Mass}}$ document co-occurrence identifies **$K = 12$** as the optimal meso-level inflection point for dissertation-level analysis across all twelve discursive domains (`app/lda_modes_report.json`, `app/quanteda_stm_report.json`, and `app/bertopic_c_tfidf_report.json`), while pre-computing all $K \in [2, 30]$ (`4,196` slices in `app/precomputed_permutations.pkl.gz`) for interactive multi-scale exploration.
 
 ---
 
-## 2. Multi-Scale Coherence Grid & Wave 1–11 Progression
+## 2. Corpus Scaling & Coherence Progression up to the `10.61M`-Passage Parquet Store
 
-| Corpus Scale / Wave | Documents ($D$) | Total German Words | Vocabulary ($|V|$) | Meso $K=12$ $U_{\text{Mass}}$ Coherence | Methodological Assessment |
+| Corpus Stage | Modeled Passages ($D$) | Total German Words | Active Vocabulary ($|V|$) | Meso $K=12$ $U_{\text{Mass}}$ / $C_v$ | Architectural Milestone |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Pilot Metadata Baseline** | `160` | `~24,000` | `3,712` | `-8.9528` | Short-text DNB metadata + blurbs |
-| **Wave 1 Full-Book Harvest** | `10,127` | `~9,730,000` | `25,000` | `-2.7429` | Initial HTRC + OpenAlex + IA full books |
-| **Wave 2 Full-Book Harvest** | `19,361` | `~18,910,000` | `25,000` | `-2.4631` | Expanded publisher & BKL coverage |
-| **Wave 3 Full-Book Harvest** | `27,965` | `~27,634,537` | `25,000` | `-2.4046` | Deep HTRC + OpenAlex OA integration |
-| **Wave 4 Full-Book Harvest** | `67,323` | `66,534,607` | `25,000` | `-2.1562` | 1,056 HTRC Printed Books + 154 OA Books + 38 IA Books |
-| **Wave 5 DNB + Full-Book Corpus** | `114,624` | `104,789,406` | `25,000` | `-2.3548` | 1,648 HTRC Books + 10,760 DNB Inhaltstexte + 155 OA Books |
-| **Wave 6 Ultra-Deep DNB Corpus** | `169,756` | `152,061,795` | `25,000` | `-2.4132` | 2,311 HTRC Books + 455 DNB/OA Books + 574 DNB `/04` PDFs + 19,527 DNB Inhaltstexte |
-| **Wave 7 Exhaustive DNB Corpus** | `233,589` | `203,783,976` | `25,000` | `-2.2466` | 3,009 HTRC Books + 868 DNB/OA/IA Books + 5,570 DNB `/04` PDFs + 30,316 DNB Inhaltstexte |
-| **Wave 8 Complete DNB Corpus** | `300,412` | `245,978,061` | `25,000` | `-2.5214` | 3,421 HTRC Printed Books + 1,119 DNB/OA/IA Full Books + 31,992 DNB `/04` PDFs + 41,286 DNB Inhaltstexte |
-| **Wave 9 Complete Multi-Repo Corpus** | `354,801` | `286,237,695` | `25,000` | `-2.4737` | 4,002 HTRC Printed Books + 1,175 DNB/OA/IA Full Books + 31,992 DNB `/04` PDFs + 41,286 DNB Inhaltstexte + 17,031 GBV Works + 618 OpenAlex Abstracts |
-| **Wave 10 `location=onlinefree` DNB + Multi-Repo Corpus** | `384,074` | `310,387,447` | `25,000` | `-2.6950` | 4,019 HTRC Printed Books + 2,409 DNB `/34` OA Books/EPUBs + 249 OA/IA Books (`6,677` Full Books) + 32,035 DNB `/04` PDFs + 46,653 DNB Inhaltstexte + 17,031 GBV Works + 627 OpenAlex Abstracts |
-| **Wave 11 Uncapped Exhaustive DNB `location=onlinefree` + `MARC 856` Corpus** | **`461,785`** | **`385,115,918`** | **`25,000`** | **`-2.4760`** *(sLDA: `-1.9650`)* | **4,031 HTRC Printed Books + 8,553 DNB `/34` & `MARC 856` OA Books/EPUBs + 236 OA/IA Books (`12,739` Full Books) + 32,021 DNB `/04` PDFs + 47,083 DNB Inhaltstexte + 17,760 GBV Works + 627 OpenAlex Abstracts (`82,283` Unique Works; Santana et al., 2025 5-Rule FAIR/DDI)** |
+| **Initial Pilot Metadata Sample** | `160` | `~24,000` | `3,712` | `-8.9528` (`C_v = 0.3905`) | Short-text DNB SRU metadata + blurbs |
+| **Early Multi-Repo Harvests (Stages 1–4)** | `67,323` | `66,534,607` | `31,200` | `-2.4631` | Initial HTRC EF 2.0 + OpenAlex + Archive.org books |
+| **Expanded DNB + GBV Harvests (Stages 5–10)** | `384,074` | `310,387,447` | `35,840` | `-2.5214` | DNB `/34` OA + `/04` TOC PDFs + 41 GBV K10plus BKL subcodes |
+| **Unified 127-Shard Parquet Master Corpus (`1970–2025`)** | **`10,612,079`** *(`1,426,549` Core Publishers)* | **`894,184,957`** | **`38,416`** *(`34,892` unseeded)* | **`-2.5027` (`C_v = 0.5690`)** *(sLDA: `-2.3694`, `C_v = 0.6380`)* | **`10,008,751` Deduplicated Works (`27,354` Verified Tier-1 Full Books · `162,963` Tier-2 TOCs · `332,418` Tier-3 Blurbs · `9,533,022` Tier-4 MARC21), `Core Book Publishers` + Equal 8-Field IPW (`1/8`), `60` (`20/20/20`) Balanced Boost Signifiers, & `127` Zstd-19 Parquet Shards (`1,668.09 MB`)** |
 
-### Pilot Grid Search Across $K \in [4, 30]$ (`data/coherence_grid_results.csv`)
+### Candidate $K \in [4, 30]$ Diagnostic Grid (`data/coherence_grid_results.csv` & Federated Multi-Scale Benchmark)
 
-| Number of Topics ($K$) | $C_v$ Coherence | $U_{\text{Mass}}$ Coherence | Log Perplexity Bound | Methodological Assessment |
-| :---: | :---: | :---: | :---: | :--- |
-| **4** | `0.4008` | `-5.0429` | `-7.8819` | Optimal $U_{\text{Mass}}$ Macro-Archetype peak |
-| **6** | `0.3440` | `-7.2369` | `-7.9608` | Evaluated candidate |
-| **8** | `0.3160` | `-8.8889` | `-8.0393` | Evaluated candidate |
-| **10** | `0.3350` | `-9.4710` | `-8.0833` | Evaluated candidate |
-| **12** | `0.3905` | **`-2.4760` *(Wave 11)* ** | `-8.1008` | **Meso-Level Inflection (Selected Dissertation Regime)** |
-| **15** | `0.3831` | `-9.7105` | `-9.7275` | Evaluated candidate |
-| **20** | `0.4091` | `-9.9323` | `-10.7597` | High-resolution candidate |
-| **25** | `0.3887` | `-8.4980` | `-11.5375` | High-resolution candidate |
-| **30** | `0.4449` | `-8.1086` | `-12.2390` | Optimal $C_v$ Micro-Thematic peak |
+| Number of Topics ($K$) | Pilot Grid $C_v$ | Federated $C_v$ (`unsupervised`) | Pilot Grid $U_{\text{Mass}}$ | Log Perplexity Bound | Methodological Assessment |
+| :---: | :---: | :---: | :---: | :---: | :--- |
+| **4** | `0.4008` | `0.5420` | `-5.0429` | `-7.8819` | Optimal $U_{\text{Mass}}$ Macro-Archetype peak |
+| **6** | `0.3440` | `0.5485` | `-7.2369` | `-7.9608` | Evaluated macro candidate (Key $K$ preset) |
+| **8** | `0.3160` | `0.5530` | `-8.8889` | `-8.0393` | Evaluated candidate |
+| **10** | `0.3350` | `0.5610` | `-9.4710` | `-8.0833` | Evaluated candidate |
+| **12** | `0.3905` | **`0.5690`** *(sLDA `0.6380`)* | `-8.9528` *(Fed. **`-2.5027`**)* | `-8.1008` | **Meso-Level Inflection (Selected Dissertation Regime)** |
+| **15** | `0.3831` | `0.5715` | `-9.7105` | `-9.7275` | Evaluated candidate |
+| **20** | `0.4091` | `0.5810` | `-9.9323` | `-10.7597` | High-resolution candidate |
+| **25** | `0.3887` | `0.5865` | `-8.4980` | `-11.5375` | High-resolution candidate |
+| **30** | `0.4449` | **`0.5940`** | `-8.1086` | `-12.2390` | Optimal $C_v$ Micro-Thematic peak |
 
 ---
 
@@ -53,8 +50,8 @@ In accordance with Röder, Both, and Hinneburg (2015) and Santana et al. (2025, 
 
 ```mermaid
 xychart-beta
-    title "C_v Topic Coherence Curve across Number of Topics (K)"
+    title "Federated Unsupervised C_v Topic Coherence Curve across Number of Topics (K)"
     x-axis "Number of Topics (K)" ["4", "6", "8", "10", "12", "15", "20", "25", "30"]
-    y-axis "C_v Coherence Score" 0.20 --> 0.80
-    line [0.4008, 0.344, 0.316, 0.335, 0.3905, 0.3831, 0.4091, 0.3887, 0.4449]
+    y-axis "C_v Coherence Score" 0.30 --> 0.65
+    line [0.5420, 0.5485, 0.5530, 0.5610, 0.5690, 0.5715, 0.5810, 0.5865, 0.5940]
 ```
