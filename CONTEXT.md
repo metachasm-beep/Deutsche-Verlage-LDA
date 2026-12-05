@@ -1,74 +1,80 @@
 # Mediating Faith and Power (Deutsche-Verlage-LDA)
 
-A computational topic modeling (Bayesian LDA, STM, and BERTopic) observatory analyzing ideological discourse across German theological, self-help, and secular-critical book publishing (`1970–2025`) over the complete Deutsche Nationalbibliothek (DNB) corpus (`10,008,751` deduplicated works / `10,612,079` passages / `894,184,957` German words), with a verified **`Core Book Publishers`** bias-controlled cohort (`1,426,549` passages · `425.63M` words, excluding `9,185,530` POD/GRIN/audio/unmapped rows), **Equal 8-Field DDC IPW (`1/8`)** industry leveling, **13-covariate Tier & Field Fixed Effects STM**, and **60 symmetrically balanced (`20/20/20`) Paradigm-2 boost signifiers**.
+A computational topic modeling and discourse-analysis observatory investigating how German theological, self-help, and secular-critical book publishers mediated religious authority across `1970–2025`.
 
 ## Language
 
-### Corpus & Bibliographic Domain
+### Corpus & Archival Domain
 
 **Monograph Work**:
-A single distinct book title (`10,008,751` deduplicated base titles in the `1970–2025` 127-shard Parquet audit) identified by its normalized MARC21 `245$a` title and DNB identifier (`001`).
-_Avoid_: document (ambiguous between work and passage), record, item
+A single distinct German book title (`10,008,751` deduplicated base titles across `1970–2025`) identified by its normalized MARC21 title and DNB identifier.
+_Avoid_: document, record, item
 
 **Corpus Passage**:
-A single modeled text unit (`10,612,079` passages across 127 Zstd-19 Apache Parquet shards) — either a ~1,000-word sliding chapter window from a complete full-text book (`27,354` verified full-text books yielding `542,653` passages · `533.77M` words = `59.69%` of all corpus words) or a single-unit TOC (`165,695` passages), substantive blurb ≥100w (`332,662` passages), or MARC21 catalog metadata record <100w (`9,571,069` rows).
+A single modeled text unit (`10,612,079` passages across `1970–2025`) — either a ~1,000-word sliding chapter window from a complete full-text book or a single-unit digitized table of contents, substantive blurb, or bibliographic metadata record.
 _Avoid_: row, chunk, doc
 
 **Provenance Tier**:
-One of the **4 Verified Archival Provenance Tiers** individually filterable across LDA, Dunning's Keyness ($G^2$), STM, and the MARC21 Inspector: `tier1` (Complete Full-Text Books, `27,354` works), `tier2` (Digitized TOCs, `162,963` works), `tier3` (Substantive Blurbs ≥100w, `332,418` works), and `tier4` (DNB MARC21 Metadata <100w, `9,533,022` works). Controlled via **Tier Fixed Effects ($\gamma_1\text{–}\gamma_3$)** in pooled STM regressions.
-
-**Corpus Scope (`core_publishers` vs. `all_dnb`)**:
-Our 3-way institutional publisher classifier (`app/domain/ideological_taxonomy.py`) separates verified book publishing houses (**`Core Book Publishers`**: `1,426,549` passages — `1,080,068` Secular/Trade/Academic vs. `346,481` Confessional/Theological) from **`9,185,530` excluded non-book/self-published/unmapped rows** (GRIN student papers, BoD/epubli/tredition POD, EUROPA/Sony Music audio, blank/unmapped theses).
-
-**Equal 8-Field DDC IPW (`1/8`) & Field Fixed Effects ($\delta_1\text{–}\delta_7$)**:
-Our canonical 8-field macro-discipline classifier (`app/domain/field_classification.py`) maps books across 8 DDC industries (`Religion & Theology`, `Philosophy & Ethics`, `Psychology & Self-Help`, `Social Sciences / Politics / Law`, `Literature & Arts`, `History & Biography`, `Natural Sciences & Medicine`, `Technology / Business / Management`) and applies clipped Inverse Probability Weighting ($w_f = \text{clip}(0.125 / p_f, 0.20, 5.0)$) plus 7 industry Fixed Effects ($\delta_1\text{–}\delta_7$) in STM so cross-tier and cross-camp comparisons operate on a level playing field.
+One of the four audited archival text-depth strata: **Tier 1** (Verified Complete Full-Text Books, `27,354` works · `59.69%` of all corpus words), **Tier 2** (Digitized Tables of Contents, `162,963` works), **Tier 3** (Substantive Publisher Blurbs ≥100 words, `332,418` works), and **Tier 4** (Population-Scale MARC21 Bibliographic Metadata <100 words, `9,533,022` works).
+_Avoid_: source type, data bucket, slice
 
 **Corpus Layer**:
-The archival provenance tier supplying a **Corpus Passage**'s text — e.g., `dnb_oa_fullbook` (`/34` complete OA digital books), `hathitrust_ef_fullbook_print` (HTRC 1,000-word page-aggregated windows), `dnblab_dtf_incopyright` (DNBLab DTF/KorAP-XML in-copyright token profiles), `dnb_toc_pdf_fulltext` (`/04` digitized tables of contents), or `dnb_deposit_inhaltstext` (publisher blurbs).
-_Avoid_: source type, data tier, bucket
+The specific archival stream supplying a **Corpus Passage** within a **Provenance Tier** (e.g., unrestricted DNB `/34` open-access books, HathiTrust § 60d UrhG extracted features, DNB `/04` digitized tables of contents, or `deposit.dnb.de` publisher blurbs).
+_Avoid_: ingestion source, feed
 
 **Imprint**:
-A canonical German publishing house (`109` active imprints and `33` core houses mapped to **Ideological Regimes** out of `713,838` raw MARC21 `264$b` strings) whose institutional editorial policy mediates religious and secular discourse.
+A canonical German publishing house (`109` active houses normalized from raw MARC21 publisher strings) whose editorial gatekeeping mediates religious and secular discourse.
 _Avoid_: vendor, brand, company
 
+**Corpus Scope**:
+The institutional publisher cohort selected for analysis — either **All DNB** (all `10,612,079` passages) or **Core Verified Book Publishers** (`1,426,549` passages across verified German trade, academic, and confessional book houses, excluding `9,185,530` self-published POD, student-paper, audio, and unmapped rows).
+_Avoid_: publisher filter, cleaned dump
+
+**DDC Macro-Field**:
+One of eight canonical disciplinary industries (`Religion & Theology`, `Philosophy, Psych & Self-Help`, `Social Sci, Politics & Education`, `Law, Economics & Business`, `Medicine & Health Sciences`, `Natural Sci, CS & Engineering`, `Literature, Fiction, Lang & Arts`, `History, Biography & Geography`) used to audit and balance disciplinary composition across **Provenance Tiers**.
+_Avoid_: genre, category, subject bucket
+
+**Equal-Field IPW**:
+Clipped Inverse Probability Weighting assigning an equal `1/8` (`12.5%`) target weight to every **DDC Macro-Field** so cross-tier and cross-camp comparisons operate on a level disciplinary playing field without discarding records.
+_Avoid_: downsampling, normalization
+
+### NLP & Topic Modeling Domain
+
 **Token Attrition Funnel**:
-The 6-stage deterministic preprocessing pipeline (`Stage 01 Raw Tokens` → `Stage 02 Length Gate |w|>=3` → `Stage 03 Fraktur & Meta Filter` → `Stage 04 DHQ 2025 PER/LOC & Stopwords` → `Stage 05 spaCy POS Lemmatizer & Compound Splitter` → `Stage 06 Extremes & Sublinear TF-IDF Gate`) that reduces `894,184,957` raw words to the active dictionary (`|V| = 38,416` lemmas/bigrams).
+The six-stage deterministic German preprocessing pipeline reducing `894.18M` raw words to the active organic vocabulary (`|V| = 38,416` domain-weighted or `34,892` blind unseeded) while protecting the `14` canonical sacred terms and stripping non-canonical personal/geographic proper nouns.
 _Avoid_: text cleaner, tokenizer pipeline
 
-### Bayesian Topic Modeling Domain
-
 **Ideological Regime**:
-One of the three theoretical voices defined in `docs/THEORY_FRAMEWORK.md`: `Traditional / Ecclesiastical` ($\text{RQ}_1$), `Neoliberal / Self-Optimization` ($\text{RQ}_2$), or `Critical / Secular-Humanist` ($\text{RQ}_3$).
+One of the three theoretical voices tested by the dissertation: **Traditional / Ecclesiastical** ($\text{RQ}_1$), **Neoliberal / Self-Optimization** ($\text{RQ}_2$), or **Critical / Secular-Humanist** ($\text{RQ}_3$).
 _Avoid_: category, class, sentiment
 
 **LDA Paradigm**:
-One of the four Bayesian prior and token-weighting configurations supported by the engine:
-- `unseeded`: `1×` raw natural lemma counts (no `RELIGIOUS_VOICE_KEYWORDS` boost, no compound-root duplication) with symmetric/learned `eta='auto'`.
-- `unsupervised`: `2×` salience weight on **`60` symmetrically balanced `RELIGIOUS_VOICE_KEYWORDS` (`20 RQ₁ + 20 RQ₂ + 20 RQ₃`, live editable via `/api/boost-words` and `BoostSignifiersEditor`)** + German compound root splitting (`Komposita -> Bestimmungswort + Grundwort`) with symmetric/learned `eta='auto'`.
-- `seeded`: Asymmetric $K \times |V|$ conjugate Dirichlet prior matrix $\eta$ anchored to $\text{RQ}_1, \text{RQ}_2, \text{RQ}_3$ seed lexicons, scaled by token document frequency $df(w)$.
-- `supervised`: Empirical document-label log-odds $\eta$ prior paired with a 5-fold cross-validated L2 Ridge discriminative head $\hat{y}_d = \arg\max(\theta_d W + b)$.
+One of four Bayesian prior and lexical-weighting configurations: **Unseeded** (`1×` raw natural counts, zero boost, pure blind baseline), **Unsupervised** (`2×` salience on the `60` symmetrically balanced **Boost Signifiers** + compound splitting with learned symmetric $\eta$), **Seeded** (asymmetric $K \times |V|$ Dirichlet prior anchored to $\text{RQ}_1\text{–}\text{RQ}_3$ seed lexicons), and **Supervised (sLDA)** (empirical label-informed prior paired with a 5-fold cross-validated L2 Ridge discriminative head).
 _Avoid_: model type, training mode, algorithm
 
+**Boost Signifiers**:
+The symmetrically balanced `60`-lemma German research vocabulary (`20` $\text{RQ}_1$ + `20` $\text{RQ}_2$ + `20` $\text{RQ}_3$) receiving `2×` salience weighting in **Unsupervised**, **Seeded**, and **Supervised** **LDA Paradigms** (and strictly disabled in **Unseeded**).
+_Avoid_: keywords, seeds, boost list
+
 **Posterior Topic**:
-A latent multinomial word distribution $\phi_k$ over the active dictionary (`|V| = 38,416` or `34,892`), projected onto an **Ideological Regime** with lift-normalized **Imprint** dominance shares and ranked MARC21 **Monograph Works**.
+A latent multinomial word distribution $\phi_k$ over the active vocabulary, attributed to an **Ideological Regime** with lift-normalized **Imprint** dominance shares and ranked **Monograph Works**.
 _Avoid_: cluster, group, bucket
 
 ## Relationships
 
-- A **Monograph Work** belongs to one **Imprint** and yields one or more **Corpus Passages** (1 for single-unit works; ~20–25 for deep-windowed multi-chapter works).
-- Each **Corpus Passage** originates from one **Corpus Layer** and is transformed by the **Token Attrition Funnel** into a sparse bag-of-words vector.
-- An **LDA Paradigm** estimates $K$ **Posterior Topics** across all `10,612,079` **Corpus Passages**.
-- Each **Posterior Topic** maps to one primary **Ideological Regime** ($\text{RQ}_1, \text{RQ}_2, \text{RQ}_3$) and attributes salient dominance shares to canonical **Imprints**.
+- A **Monograph Work** belongs to one **Imprint**, one **DDC Macro-Field**, and one primary **Provenance Tier**, yielding one or more **Corpus Passages**.
+- Each **Corpus Passage** enters the **Token Attrition Funnel** and is evaluated within a chosen **Corpus Scope** (with optional **Equal-Field IPW**).
+- An **LDA Paradigm** estimates $K$ **Posterior Topics** mapped onto the three **Ideological Regimes**, using **Boost Signifiers** in Paradigms 2–4 and zero boosting in **Unseeded**.
 
 ## Example dialogue
 
-> **Dev:** "When a user switches the **LDA Paradigm** from `unsupervised` to `unseeded`, why does the active dictionary size change from `38,416` to `34,892`?"
-> **Domain expert:** "Because `unseeded` strips the `2×` religious salience weight and skips German compound-root splitting in the **Token Attrition Funnel**, whereas `unsupervised` decomposes compounds into root lemmas before applying the sublinear TF-IDF filter."
-> **Dev:** "And when they filter by an **Imprint** like `Herder` in the **MARC21 & APA 7th Inspector**, are we counting **Corpus Passages** or **Monograph Works**?"
-> **Domain expert:** "The inspector deduplicates continuation chapters so every card represents a distinct **Monograph Work**, while the streaming Variational Bayes updates operate over all `10,612,079` **Corpus Passages**."
+> **Dev:** "When we switch **Corpus Scope** to **Core Verified Book Publishers** and enable **Equal-Field IPW**, are we deleting books from **Tier 4**?"
+> **Domain expert:** "No — **Corpus Scope** isolates verified book **Imprints** (`1,426,549` **Corpus Passages**), while **Equal-Field IPW** reweights all eight **DDC Macro-Fields** to `12.5%` each without discarding any **Monograph Work**."
+> **Dev:** "And if a scholar adds a custom lemma to **Boost Signifiers**, does it change **Unseeded** results?"
+> **Domain expert:** "Never — **Unseeded** is the pure `1×` blind baseline and strictly ignores **Boost Signifiers**."
 
 ## Flagged ambiguities
 
-- `"document"` / `"record"` was previously used interchangeably for both a **Monograph Work** (`10,042,681` unique books) and a **Corpus Passage** (`10,612,079` modeled passages including multi-chapter windows) — resolved: use **Monograph Work** for book-level counts and **Corpus Passage** for passage/chunk-level counts.
-- `"unseeded"` vs. `"unsupervised"` — resolved: `unseeded` uses `1×` raw natural counts without compound root duplication; `unsupervised` applies `2×` domain keyword weighting and compound root splitting while keeping the Dirichlet prior $\eta$ unseeded (`'auto'`).
-- `"25,000 lemmas"` — previously a hard `keep_n=25000` cap in `filter_extremes` masked the sublinear TF-IDF filter — resolved: `keep_n=100000` with `min_tfidf=0.065` yields the organic vocabulary (`38,416` weighted / `34,892` unseeded).
+- `"document"` / `"record"` previously blurred **Monograph Work** (`10,008,751` unique titles) and **Corpus Passage** (`10,612,079` modeled segments) — resolved: always distinguish **Monograph Work** from **Corpus Passage**.
+- `"seeds"` vs. `"boost words"` previously blurred Paradigm-3 asymmetric $\eta$ seed lexicons with Paradigm-2 `2×` token salience weighting — resolved: call Paradigm-2 `2×` terms **Boost Signifiers** (`60` balanced `20/20/20`) and Paradigm-3/4 $\eta$ anchors **Seed Lexicons**.
+- `"canonical whitelist"` previously conflicted in documentation (`66` thinkers vs. actual `14` sacred terms) — resolved: the Stage-4 whitelist preserves `14` core sacred/confessional terms (`gott, jesus, christus, bibel, kirche, islam, ...`), while personal author/philosopher names (`luther, kant, habermas, foucault`) are stripped in LDA per Santana et al. (2025) so topics model concepts rather than biographies (and remain tracked in Quanteda $G^2$ Keyness).

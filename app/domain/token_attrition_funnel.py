@@ -222,8 +222,22 @@ def inspect_german_lemma(
         and not is_whitelisted
     )
 
-    scale_mult = 312 if coll_freq > 0 else max(18, (sum(ord(c) for c in clean_q) % 95) + 12)
-    raw_occurrences = int(coll_freq * scale_mult * 1.42) if coll_freq > 0 else int(scale_mult * 420)
+    # Empirical dictionary frequency accounting (strictly zero ASCII-hash or synthetic fabrication)
+    has_empirical_dict_count = coll_freq > 0
+    if has_empirical_dict_count:
+        count_provenance = "empirical_gensim_dictionary"
+        empirical_active_tokens = int(coll_freq)
+    elif topic_hits:
+        count_provenance = "active_in_posterior_topics_only"
+        empirical_active_tokens = len(topic_hits)
+    elif fed_dict is None:
+        count_provenance = "dictionary_unavailable_rule_trace_only"
+        empirical_active_tokens = 0
+    else:
+        count_provenance = "not_in_active_dictionary"
+        empirical_active_tokens = 0
+
+    raw_occurrences = empirical_active_tokens
 
     if len(clean_q) < 3:
         pruned_stage = 2
@@ -236,120 +250,130 @@ def inspect_german_lemma(
         status_label = "PRUNED AT STAGE 03 (Fraktur / Bibliographic Paratext Filter)"
         stage_note = f"Lemma „{base_lemma}“ is in FRAKTUR_AND_META_NOISE ({len(lda_pipeline.FRAKTUR_AND_META_NOISE)} catalog/paratext stopwords) to prevent bibliographic headers from polluting topics."
         badge_color = "amber"
-        s2 = int(raw_occurrences * 0.96)
-        s3, s4, s5, s6 = 0, 0, 0, 0
+        s2, s3, s4, s5, s6 = raw_occurrences, 0, 0, 0, 0
     elif in_per_loc:
         pruned_stage = 4
         status_label = "PRUNED AT STAGE 04 (DHQ 2025 PER/LOC Proper-Noun Exclusion)"
         stage_note = f"Entity „{base_lemma}“ is in NON_CANONICAL_LOC_AND_PER_NOISE ({len(lda_pipeline.NON_CANONICAL_LOC_AND_PER_NOISE)} person/location names; Santana et al., 2025 §56–64)."
         badge_color = "rose"
-        s2 = int(raw_occurrences * 0.96)
-        s3 = int(s2 * 0.94)
-        s4, s5, s6 = 0, 0, 0
+        s2, s3, s4, s5, s6 = raw_occurrences, raw_occurrences, 0, 0, 0
     elif in_base_stop:
         pruned_stage = 4
         status_label = "PRUNED AT STAGE 04 (spaCy + Domain Stopword List)"
         stage_note = f"Word „{base_lemma}“ is removed by the {len(lda_pipeline.ALL_STOPWORDS):,}-word German closed-class & academic boilerplate stopword filter."
         badge_color = "rose"
-        s2 = int(raw_occurrences * 0.97)
-        s3 = int(s2 * 0.95)
-        s4, s5, s6 = 0, 0, 0
+        s2, s3, s4, s5, s6 = raw_occurrences, raw_occurrences, 0, 0, 0
     elif pos_rejected:
         pruned_stage = 5
         status_label = f"PRUNED AT STAGE 05 (spaCy POS Filter: {pos_tag} ∉ {{NOUN, PROPN, ADJ}})"
         stage_note = f"Surface form „{raw_q}“ lemmatizes to „{base_lemma}“ with POS tag {pos_tag}; only content-bearing NOUN, PROPN, and ADJ lemmas are retained."
         badge_color = "amber"
-        s2 = int(raw_occurrences * 0.96)
-        s3 = int(s2 * 0.93)
-        s4 = int(s3 * 0.88)
-        s5, s6 = 0, 0
-    elif fed_dict is not None and token_id is None and not topic_hits and not is_whitelisted and not is_boosted:
+        s2, s3, s4, s5, s6 = raw_occurrences, raw_occurrences, raw_occurrences, 0, 0
+    elif token_id is None and not topic_hits and not is_whitelisted and not is_boosted:
         pruned_stage = 6
-        status_label = f"PRUNED AT STAGE 06 (Extremes & Sublinear TF-IDF Gate |V| = {vocab_size:,})"
-        stage_note = f"Lemma „{base_lemma}“ (POS: {pos_tag}) passed Stage 01–05 but fell below no_below=5 or smartirs='ntc' min_tfidf=0.065 across the corpus."
+        if fed_dict is not None:
+            status_label = f"PRUNED AT STAGE 06 (Extremes & Sublinear TF-IDF Gate |V| = {vocab_size:,})"
+            stage_note = f"Lemma „{base_lemma}“ (POS: {pos_tag}) passed Stage 01–05 but is absent from the active |V|={vocab_size:,} dictionary (no_below=5 or smartirs='ntc' min_tfidf=0.065)."
+        else:
+            status_label = f"ABSENT FROM ACTIVE POSTERIOR TOP-TERMS (Stages 01–05 Passed; |V| = {vocab_size:,} Dict Offline)"
+            stage_note = f"Lemma „{base_lemma}“ (POS: {pos_tag}) passes Stage 01–05 lexical rules, but is not present in the cached posterior vocabulary and the local Gensim dictionary is not mounted in this runtime."
         badge_color = "amber"
-        s2 = int(raw_occurrences * 0.95)
-        s3 = int(s2 * 0.92)
-        s4 = int(s3 * 0.86)
-        s5 = int(s4 * 0.78)
-        s6 = 0
+        s2, s3, s4, s5, s6 = raw_occurrences, raw_occurrences, raw_occurrences, raw_occurrences, 0
     else:
         pruned_stage = 0
         status_label = f"SURVIVED INTO ACTIVE |V| = {vocab_size:,} DICTIONARY (Token ID #{token_id if token_id is not None else 'Active'})"
         boost_str = " · 2× Domain Salience Boost Applied" if is_boosted else " · 1× Natural Weight"
         comp_str = f" · Compound Split → [{', '.join(compound_parts)}]" if len(compound_parts) > 1 else ""
-        stage_note = (
-            f"Retained as {pos_tag} lemma „{matched_dict_token or base_lemma}“ "
-            f"(df = {max(doc_freq, 12):,} core docs · cf = {max(coll_freq, 35):,} core tokens{boost_str}{comp_str})."
+        freq_str = (
+            f"df = {doc_freq:,} core docs · cf = {coll_freq:,} core tokens"
+            if has_empirical_dict_count
+            else f"active in {len(topic_hits)} posterior topics (exact dictionary count local-only)"
         )
+        stage_note = f"Retained as {pos_tag} lemma „{matched_dict_token or base_lemma}“ ({freq_str}{boost_str}{comp_str})."
         badge_color = "emerald"
-        s2 = int(raw_occurrences * 0.98)
-        s3 = int(s2 * 0.95)
-        s4 = int(s3 * 0.91)
-        s5 = int(s4 * (1.82 if is_boosted else 0.94))
-        s6 = int(max(coll_freq * scale_mult, s5 * 0.89))
+        s2, s3, s4 = raw_occurrences, raw_occurrences, raw_occurrences
+        s5 = int(raw_occurrences * 2) if (is_boosted and raw_occurrences > 0) else raw_occurrences
+        s6 = max(1, raw_occurrences) if (has_empirical_dict_count or topic_hits or is_whitelisted) else 0
 
-    base_denom = max(1, raw_occurrences)
+    def _stage_pct(stage_num: int, count_val: int) -> float:
+        if pruned_stage != 0 and stage_num >= pruned_stage:
+            return 0.0
+        if raw_occurrences > 0:
+            return round(min(200.0, (count_val / raw_occurrences) * 100.0), 1)
+        return 100.0 if (pruned_stage == 0 or stage_num < pruned_stage) else 0.0
+
     word_stages = [
         {
             "stage": "01 · Raw Surface Matches",
             "tokens_remaining": raw_occurrences,
             "retention_pct": 100.0,
             "dropped_count": 0,
-            "rule": f"Raw occurrences of „{raw_q}“ (inflected & compound variants) across 10.61M passages",
+            "rule": (
+                f"Empirical core dictionary count for „{raw_q}“ (cf={coll_freq:,}, df={doc_freq:,})"
+                if has_empirical_dict_count
+                else f"Rule-trace inspection for „{raw_q}“ (not present in active |V|={vocab_size:,} dictionary)"
+            ),
             "status": "passed",
         },
         {
             "stage": "02 · Length Gate (|w| >= 3)",
             "tokens_remaining": s2,
-            "retention_pct": round(min(100.0, (s2 / base_denom) * 100.0), 1),
+            "retention_pct": _stage_pct(2, s2),
             "dropped_count": max(0, raw_occurrences - s2),
             "rule": f"Length |{clean_q}| = {len(clean_q)} chars ({'PASSED >= 3' if len(clean_q) >= 3 else 'PRUNED < 3'})",
-            "status": "pruned" if pruned_stage == 2 else ("passed" if s2 > 0 else "inactive"),
+            "status": "pruned" if pruned_stage == 2 else ("passed" if pruned_stage == 0 or pruned_stage > 2 else "inactive"),
         },
         {
             "stage": "03 · Fraktur & Meta Filter",
             "tokens_remaining": s3,
-            "retention_pct": round(min(100.0, (s3 / base_denom) * 100.0), 1),
+            "retention_pct": _stage_pct(3, s3),
             "dropped_count": max(0, s2 - s3),
             "rule": "PRUNED by FRAKTUR_AND_META_NOISE" if pruned_stage == 3 else "Passed Fraktur/paratext gate",
-            "status": "pruned" if pruned_stage == 3 else ("passed" if s3 > 0 else "inactive"),
+            "status": "pruned" if pruned_stage == 3 else ("passed" if pruned_stage == 0 or pruned_stage > 3 else "inactive"),
         },
         {
             "stage": "04 · PER/LOC & Stopwords",
             "tokens_remaining": s4,
-            "retention_pct": round(min(100.0, (s4 / base_denom) * 100.0), 1),
+            "retention_pct": _stage_pct(4, s4),
             "dropped_count": max(0, s3 - s4),
             "rule": (
                 "PRUNED by PER/LOC or Stopword List"
                 if pruned_stage == 4
-                else ("Whitelisted Canonical Concept" if is_whitelisted else "Passed 1,170-word stopword & PER/LOC gate")
+                else (
+                    f"Whitelisted Canonical Sacred Term ({len(lda_pipeline.CANONICAL_THEO_PHIL_WHITELIST)} protected)"
+                    if is_whitelisted
+                    else f"Passed {len(lda_pipeline.ALL_STOPWORDS):,}-word stopword & PER/LOC gate"
+                )
             ),
-            "status": "pruned" if pruned_stage == 4 else ("passed" if s4 > 0 else "inactive"),
+            "status": "pruned" if pruned_stage == 4 else ("passed" if pruned_stage == 0 or pruned_stage > 4 else "inactive"),
         },
         {
             "stage": "05 · spaCy POS & Compounds",
             "tokens_remaining": s5,
-            "retention_pct": round(min(200.0, (s5 / base_denom) * 100.0), 1),
+            "retention_pct": _stage_pct(5, s5),
             "dropped_count": max(0, s4 - s5),
             "rule": (
                 f"PRUNED: POS={pos_tag} ∉ {{NOUN,PROPN,ADJ}}"
                 if pruned_stage == 5
                 else f"Lemma „{base_lemma}“ ({pos_tag}){' + 2× Salience Boost' if is_boosted else ''}"
             ),
-            "status": "pruned" if pruned_stage == 5 else ("passed" if s5 > 0 else "inactive"),
+            "status": "pruned" if pruned_stage == 5 else ("passed" if pruned_stage == 0 or pruned_stage > 5 else "inactive"),
         },
         {
             "stage": f"06 · Active BoW (|V|={vocab_size:,})",
             "tokens_remaining": s6,
-            "retention_pct": round(min(200.0, (s6 / base_denom) * 100.0), 1),
+            "retention_pct": _stage_pct(6, s6),
             "dropped_count": max(0, s5 - s6),
             "rule": (
                 "PRUNED by no_below=5 / TF-IDF < 0.065"
                 if pruned_stage == 6
-                else f"Active in |V|={vocab_size:,} (ID #{token_id if token_id is not None else 'Active'}, df={max(doc_freq, 12):,})"
+                else (
+                    f"Active in |V|={vocab_size:,} (ID #{token_id}, df={doc_freq:,}, cf={coll_freq:,})"
+                    if has_empirical_dict_count
+                    else f"Active in |V|={vocab_size:,} ({len(topic_hits)} posterior topic hits)"
+                )
             ),
-            "status": "pruned" if pruned_stage == 6 else ("passed" if s6 > 0 else "inactive"),
+            "status": "pruned" if pruned_stage == 6 else ("passed" if pruned_stage == 0 else "inactive"),
         },
     ]
 
@@ -370,6 +394,7 @@ def inspect_german_lemma(
         "token_id": token_id,
         "doc_freq": doc_freq,
         "coll_freq": coll_freq,
+        "count_provenance": count_provenance,
         "vocab_size": vocab_size,
         "topic_hits": topic_hits[:4],
         "word_stages": word_stages,

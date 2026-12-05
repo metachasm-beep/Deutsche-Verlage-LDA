@@ -4,7 +4,9 @@ import {
   Sliders,
 } from 'lucide-react';
 import clsx from 'clsx';
-import { getArchetypeTheme, getTopicDisplayLabel, type Topic, type Keyword } from './TopicModelViz';
+import type { Topic, Keyword } from './TopicModelViz';
+import { getArchetypeTheme, getTopicDisplayLabel } from '../constants/observatoryConstants';
+import type { PosteriorGeometry } from '../types/observatory';
 import { InfoTooltip } from './InfoTooltip';
 
 interface InterTopicDistanceMapProps {
@@ -14,7 +16,7 @@ interface InterTopicDistanceMapProps {
   ideologicalFilter: string | null;
   numTopics: number;
   ldaMode: string;
-  posteriorGeometry?: any;
+  posteriorGeometry?: PosteriorGeometry;
 }
 
 interface MDSPoint {
@@ -243,8 +245,8 @@ export const InterTopicDistanceMap: React.FC<InterTopicDistanceMapProps> = ({
       return {
         index: idx,
         id: t.id,
-        x: typeof (t as any).mds_pc1 === 'number' ? (t as any).mds_pc1 : (coords[idx]?.x ?? 0),
-        y: typeof (t as any).mds_pc2 === 'number' ? (t as any).mds_pc2 : (coords[idx]?.y ?? 0),
+        x: typeof t.mds_pc1 === 'number' ? t.mds_pc1 : (coords[idx]?.x ?? 0),
+        y: typeof t.mds_pc2 === 'number' ? t.mds_pc2 : (coords[idx]?.y ?? 0),
         prevalence: t.prevalence || Number((100 / k).toFixed(1)),
         label: getTopicDisplayLabel(t),
         shortCode: `T${String(t.id + 1).padStart(2, '0')}`,
@@ -272,7 +274,7 @@ export const InterTopicDistanceMap: React.FC<InterTopicDistanceMapProps> = ({
     return kws
       .map((kw) => {
         const phiKw = Math.max(1e-6, kw.weight);
-        const backendCorpusProb = typeof (kw as any).corpus_prob === 'number' ? (kw as any).corpus_prob : null;
+        const backendCorpusProb = typeof kw.corpus_prob === 'number' ? kw.corpus_prob : null;
         const pw = Math.max(1e-6, backendCorpusProb ?? marginalWordProbs[kw.word] ?? phiKw * 0.5);
         const lift = phiKw / pw;
         const relevance =

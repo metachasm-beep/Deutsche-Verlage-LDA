@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -27,7 +27,9 @@ import {
   BookOpen,
 } from 'lucide-react';
 import clsx from 'clsx';
-import { getTopicDisplayLabel, type Topic } from './TopicModelViz';
+import type { Topic } from './TopicModelViz';
+import { getTopicDisplayLabel } from '../constants/observatoryConstants';
+import type { RobustnessTelemetry } from '../types/observatory';
 import {
   type ModeComparisonRow,
   type SLDADiagnostics,
@@ -64,7 +66,7 @@ interface HypothesisAndExportWorkbenchProps {
   ) => void;
   onResetCustomSeeds: () => void;
   onYearClick?: (year: number) => void;
-  robustnessTelemetry?: any;
+  robustnessTelemetry?: RobustnessTelemetry | null;
   quantedaStm?: QuantedaSTMReport | null;
   activeTier?: ProvenanceTier;
   onSelectTier?: (tier: ProvenanceTier) => void;
@@ -172,7 +174,9 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
   const [exportFormat, setExportFormat] = useState<'latex' | 'bibtex' | 'apa' | 'json' | 'python'>('latex');
   const [copiedExport, setCopiedExport] = useState<boolean>(false);
 
-  useEffect(() => {
+  const [prevSeedLexicons, setPrevSeedLexicons] = useState(seedLexicons);
+  if (seedLexicons !== prevSeedLexicons) {
+    setPrevSeedLexicons(seedLexicons);
     if (seedLexicons && Object.keys(seedLexicons).length > 0) {
       setLocalSeeds({
         'Traditional / Ecclesiastical':
@@ -189,7 +193,7 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
           DEFAULT_SEEDS['Critical / Secular-Humanist'],
       });
     }
-  }, [seedLexicons]);
+  }
 
   const handleAddSeed = (regimeKey: string) => {
     const raw = (newLemmaInputs[regimeKey] || '').trim().toLowerCase();
@@ -569,6 +573,8 @@ if __name__ == "__main__":
     robustnessTelemetry,
     localSeeds,
     quantedaStm,
+    corpusScope,
+    fieldBalance,
   ]);
 
   const handleCopyExport = () => {
@@ -663,7 +669,7 @@ if __name__ == "__main__":
                   <ComposedChart
                     data={CHOW_STRUCTURAL_BREAK_SERIES}
                     margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
-                    onClick={(state: any) => {
+                    onClick={(state: { activeLabel?: string | number } | null) => {
                       if (state?.activeLabel && onYearClick) {
                         onYearClick(Number(state.activeLabel));
                       }
@@ -1288,7 +1294,7 @@ if __name__ == "__main__":
                 <span className="font-mono text-[9px] text-parchment-300">Click year to slice</span>
               </div>
               <div className="space-y-1.5">
-                {(robustnessTelemetry.structural_breaks || []).map((sb: any) => (
+                {(robustnessTelemetry.structural_breaks || []).map((sb) => (
                   <button
                     key={sb.id}
                     onClick={() => onYearClick && onYearClick(Number(sb.changepoint_year))}

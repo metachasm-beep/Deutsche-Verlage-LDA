@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BarChart,
@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { InfoTooltip } from './InfoTooltip';
+import { getArchetypeTheme, getTopicDisplayLabel } from '../constants/observatoryConstants';
 
 export interface Keyword {
   word: string;
@@ -41,6 +42,7 @@ export interface Keyword {
   ci_high?: number;
   is_seed_word?: boolean;
   frex?: number;
+  corpus_prob?: number;
 }
 
 export interface ArchetypeInfo {
@@ -96,23 +98,11 @@ export interface Topic {
   assigned_labels?: string[];
   is_label_edited?: boolean;
   diachronic_trend?: TopicDecadeTrendPoint[];
+  mds_pc1?: number;
+  mds_pc2?: number;
 }
 
-export function getTopicDisplayLabel(topic?: Topic): string {
-  if (!topic) return 'Topic 01';
-  if (topic.custom_label && topic.custom_label.trim()) {
-    return topic.custom_label.trim();
-  }
-  if (topic.default_label && topic.default_label.trim()) {
-    return topic.default_label.trim();
-  }
-  const topWords = (topic.keywords || [])
-    .slice(0, 2)
-    .map((k) => k.word.replace(/_/g, ' '))
-    .join(' & ');
-  const shortArch = (topic.archetype?.label || 'Hybrid').split(' / ')[0];
-  return topWords ? `${topWords} (${shortArch})` : `Topic ${topic.id + 1} · ${shortArch}`;
-}
+// Display label and archetype theme helpers live in ../constants/observatoryConstants
 
 interface TopicModelVizProps {
   topics: Topic[];
@@ -134,83 +124,7 @@ interface TopicModelVizProps {
   onInspectDocument?: (doc: RepresentativeDoc) => void;
 }
 
-export interface ArchetypeTheme {
-  id: 'Traditional' | 'Neoliberal' | 'Critical' | 'Mixed';
-  hex: string;
-  hexSecondary: string;
-  badgeClass: string;
-  borderGlow: string;
-  textClass: string;
-  bgSubtle: string;
-  shortLabel: string;
-  germanSubtitle: string;
-}
 
-export const getArchetypeTheme = (label?: string): ArchetypeTheme => {
-  if (!label) {
-    return {
-      id: 'Mixed',
-      hex: '#C99A5B',
-      hexSecondary: '#A3763A',
-      badgeClass: 'bg-traditional-subtle text-traditional border-traditional/30',
-      borderGlow: 'border-traditional/40 shadow-glow-gold',
-      textClass: 'text-traditional',
-      bgSubtle: 'bg-traditional/10',
-      shortLabel: 'Unclassified Regime',
-      germanSubtitle: 'Allgemeiner Diskurs',
-    };
-  }
-  if (label.includes('Traditional') || label.includes('Theological')) {
-    return {
-      id: 'Traditional',
-      hex: '#C99A5B',
-      hexSecondary: '#A3763A',
-      badgeClass: 'bg-traditional-subtle text-traditional border-traditional/30',
-      borderGlow: 'border-traditional/40 shadow-glow-gold',
-      textClass: 'text-traditional',
-      bgSubtle: 'bg-traditional/10',
-      shortLabel: 'Traditional / Ecclesiastical',
-      germanSubtitle: 'Kirchlich-Dogmatischer Diskurs',
-    };
-  }
-  if (label.includes('Neoliberal') || label.includes('Self-Help')) {
-    return {
-      id: 'Neoliberal',
-      hex: '#5B9EA6',
-      hexSecondary: '#407C84',
-      badgeClass: 'bg-neoliberal-subtle text-neoliberal border-neoliberal/30',
-      borderGlow: 'border-neoliberal/40 shadow-glow-cyan',
-      textClass: 'text-neoliberal',
-      bgSubtle: 'bg-neoliberal/10',
-      shortLabel: 'Neoliberal / Self-Optimization',
-      germanSubtitle: 'Achtsamkeit & Lebenshilfe-Markt',
-    };
-  }
-  if (label.includes('Critical') || label.includes('Secular')) {
-    return {
-      id: 'Critical',
-      hex: '#C6716B',
-      hexSecondary: '#A4524C',
-      badgeClass: 'bg-critical-subtle text-critical border-critical/30',
-      borderGlow: 'border-critical/40 shadow-glow-rose',
-      textClass: 'text-critical',
-      bgSubtle: 'bg-critical/10',
-      shortLabel: 'Critical / Secular-Humanist',
-      germanSubtitle: 'Kritische Theorie & Säkularisierung',
-    };
-  }
-  return {
-    id: 'Mixed',
-    hex: '#9283B8',
-    hexSecondary: '#726298',
-    badgeClass: 'bg-violet-500/10 text-violet-300 border-violet-500/30',
-    borderGlow: 'border-violet-500/40',
-    textClass: 'text-violet-300',
-    bgSubtle: 'bg-violet-500/10',
-    shortLabel: 'Hybrid / Cross-Discursive',
-    germanSubtitle: 'Interdisziplinärer Übergang',
-  };
-};
 
 export const TopicModelViz: React.FC<TopicModelVizProps> = ({
   topics,
@@ -251,13 +165,18 @@ export const TopicModelViz: React.FC<TopicModelVizProps> = ({
   const displayLabel = getTopicDisplayLabel(currentTopic);
   const assignedCustomLabels = currentTopic?.assigned_labels || [];
 
-  useEffect(() => {
+  const topicSyncKey = currentTopic
+    ? `${currentTopic.id}|${currentTopic.custom_label || ''}|${currentTopic.default_label || ''}|${currentTopic.archetype?.label || ''}`
+    : '';
+  const [prevTopicSyncKey, setPrevTopicSyncKey] = useState(topicSyncKey);
+  if (topicSyncKey !== prevTopicSyncKey) {
+    setPrevTopicSyncKey(topicSyncKey);
     if (currentTopic) {
       setDraftPrimaryLabel(getTopicDisplayLabel(currentTopic));
       setDraftRegimeOverride(currentTopic.archetype?.label || '');
       setDraftNewTagInput('');
     }
-  }, [currentTopic?.id, currentTopic?.custom_label, currentTopic?.default_label, currentTopic?.archetype?.label]);
+  }
 
   const handleSavePrimaryLabel = () => {
     if (!currentTopic || !onUpdateTopicLabel) return;
@@ -1024,7 +943,7 @@ export const TopicModelViz: React.FC<TopicModelVizProps> = ({
                     <AreaChart
                       data={topicTrendData}
                       margin={{ top: 4, right: 10, left: -18, bottom: 0 }}
-                      onClick={(e: any) => {
+                      onClick={(e: { activeLabel?: string | number } | null) => {
                         if (e && e.activeLabel && onDecadeClick) {
                           const decNum = parseInt(String(e.activeLabel).replace(/\D/g, ''), 10);
                           if (!isNaN(decNum)) onDecadeClick(decNum);
@@ -1056,7 +975,10 @@ export const TopicModelViz: React.FC<TopicModelVizProps> = ({
                           fontSize: '11px',
                           fontFamily: 'JetBrains Mono, monospace',
                         }}
-                        formatter={(val: any) => [`${Number(val).toFixed(2)}%`, displayLabel]}
+                        formatter={(val) => {
+                          const num = Array.isArray(val) ? Number(val[0] ?? 0) : Number(val ?? 0);
+                          return [`${num.toFixed(2)}%`, displayLabel];
+                        }}
                       />
                       <Area
                         type="monotone"

@@ -15,7 +15,14 @@ import { motion } from 'framer-motion';
 import { Calendar, RotateCcw, Eye, EyeOff, Layers, TrendingUp, Search, Filter } from 'lucide-react';
 import clsx from 'clsx';
 import { InfoTooltip } from './InfoTooltip';
-import { getArchetypeTheme, getTopicDisplayLabel, type Topic } from './TopicModelViz';
+import type { Topic } from './TopicModelViz';
+import {
+  getArchetypeTheme,
+  getTopicDisplayLabel,
+  COMPREHENSIVE_FALLBACK_PUBLISHERS,
+  inferPublisherCategory,
+} from '../constants/observatoryConstants';
+import type { TrendRow } from '../types/observatory';
 
 export interface PublisherDirectoryEntry {
   publisher: string;
@@ -25,7 +32,7 @@ export interface PublisherDirectoryEntry {
 }
 
 interface TrendsGraphProps {
-  data: any[];
+  data: TrendRow[];
   publishers: string[];
   publisherCounts?: Record<string, number>;
   publisherWorksCounts?: Record<string, number>;
@@ -127,86 +134,137 @@ const DECADE_COHORTS = [
   { label: '2020s', value: 2020 },
 ];
 
-export const COMPREHENSIVE_FALLBACK_PUBLISHERS: PublisherDirectoryEntry[] = [
-  { publisher: 'De Gruyter / Transcript', passages: 33759, works: 6840, category: 'Academic & Philosophical' },
-  { publisher: 'Vandenhoeck & Ruprecht', passages: 23948, works: 4920, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Schöningh', passages: 22289, works: 3180, category: 'Academic & Philosophical' },
-  { publisher: 'Böhlau', passages: 22036, works: 3110, category: 'Academic & Philosophical' },
-  { publisher: 'Mohr Siebeck', passages: 15238, works: 3890, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Kohlhammer', passages: 15044, works: 4120, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Aschendorff', passages: 12905, works: 2450, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Suhrkamp', passages: 12734, works: 3640, category: 'RQ₃ · Critical & Secular-Humanist' },
-  { publisher: 'Campus', passages: 12589, works: 2980, category: 'RQ₃ · Critical & Secular-Humanist' },
-  { publisher: 'Frommann-Holzboog', passages: 12502, works: 1420, category: 'Academic & Philosophical' },
-  { publisher: 'Wilhelm Fink', passages: 11495, works: 1680, category: 'Academic & Philosophical' },
-  { publisher: 'Neukirchener', passages: 11238, works: 2890, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Klett-Cotta', passages: 11237, works: 2150, category: 'RQ₂ · Self-Help, Psychology & Hybrid' },
-  { publisher: 'Gütersloher Verlagshaus', passages: 10823, works: 3120, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Fischer', passages: 10652, works: 2410, category: 'RQ₃ · Critical & Secular-Humanist' },
-  { publisher: 'Herder', passages: 10511, works: 6420, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Evangelische Verlagsanstalt', passages: 9984, works: 4510, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'C.H. Beck', passages: 9020, works: 3280, category: 'RQ₃ · Critical & Secular-Humanist' },
-  { publisher: 'Rowohlt', passages: 8879, works: 2190, category: 'RQ₃ · Critical & Secular-Humanist' },
-  { publisher: 'Nomos / Alber', passages: 8280, works: 2840, category: 'Academic & Philosophical' },
-  { publisher: 'Gütersloher Verlagshaus (Chr. Kaiser)', passages: 7941, works: 1920, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Echter', passages: 6668, works: 2340, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Springer Nature (Holtzbrinck)', passages: 6457, works: 2180, category: 'Academic & Philosophical' },
-  { publisher: 'Herder (Grünewald)', passages: 6336, works: 2490, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Meiner', passages: 6118, works: 1390, category: 'Academic & Philosophical' },
-  { publisher: 'Pustet', passages: 6023, works: 1980, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Patmos', passages: 4970, works: 2140, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Kösel', passages: 4225, works: 2080, category: 'RQ₂ · Self-Help, Psychology & Hybrid' },
-  { publisher: 'Schwabe', passages: 4048, works: 1120, category: 'Academic & Philosophical' },
-  { publisher: 'Calwer', passages: 3354, works: 1240, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Wallstein', passages: 2911, works: 980, category: 'RQ₃ · Critical & Secular-Humanist' },
-  { publisher: 'Insel', passages: 2698, works: 890, category: 'RQ₃ · Critical & Secular-Humanist' },
-  { publisher: 'Bonifatius', passages: 2415, works: 1050, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Kiepenheuer', passages: 2401, works: 760, category: 'RQ₃ · Critical & Secular-Humanist' },
-  { publisher: 'Herder (Benziger)', passages: 2390, works: 940, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Herder (Kreuz)', passages: 2119, works: 1320, category: 'RQ₂ · Self-Help, Psychology & Hybrid' },
-  { publisher: 'Peter Lang', passages: 2044, works: 1150, category: 'Academic & Philosophical' },
-  { publisher: 'Wagenbach', passages: 1023, works: 490, category: 'RQ₃ · Critical & Secular-Humanist' },
-  { publisher: 'LIT Verlag', passages: 962, works: 680, category: 'Academic & Philosophical' },
-  { publisher: 'TVZ (Theologischer Verlag Zürich)', passages: 808, works: 590, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Bibelwelt-Verlag', passages: 723, works: 410, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Alibri', passages: 587, works: 390, category: 'RQ₃ · Critical & Secular-Humanist' },
-  { publisher: 'Patmos (Schwabenverlag)', passages: 556, works: 380, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Budrich', passages: 543, works: 310, category: 'RQ₃ · Critical & Secular-Humanist' },
-  { publisher: 'Brill', passages: 526, works: 290, category: 'Academic & Philosophical' },
-  { publisher: 'Luther-Verlag', passages: 305, works: 210, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Duncker & Humblot', passages: 287, works: 195, category: 'Academic & Philosophical' },
-  { publisher: 'SCM R. Brockhaus', passages: 265, works: 215, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'St. Benno Verlag', passages: 240, works: 190, category: 'RQ₁ · Theological & Confessional' },
-  { publisher: 'Gräfe und Unzer (GU)', passages: 220, works: 175, category: 'RQ₂ · Self-Help, Psychology & Hybrid' },
-  { publisher: 'J. Kamphausen', passages: 195, works: 155, category: 'RQ₂ · Self-Help, Psychology & Hybrid' },
-];
-
-export function inferPublisherCategory(pub: string): string {
-  const p = pub.toLowerCase();
-  if (
-    /herder|vandenhoeck|mohr|kohlhammer|aschendorff|neukirchener|gütersloher|kaiser|evangelisch|echter|grünewald|pustet|patmos|calwer|bonifatius|benziger|tvz|theologisch|bibel|luther|benno|brockhaus|scm|schwabenverlag|brunnen|butzon|bosco|eos|paulinus|wichern|lembeck/.test(
-      p
-    ) &&
-    !/kreuz/.test(p)
-  ) {
-    return 'RQ₁ · Theological & Confessional';
-  }
-  if (
-    /kösel|koesel|kreuz|klett|gräfe|gu\b|kamphausen|beltz|hogrefe|psychosozial|junfermann|arkana|knaur|goldmann|windpferd|schirner|scorpio|theseus|integral/.test(
-      p
-    )
-  ) {
-    return 'RQ₂ · Self-Help, Psychology & Hybrid';
-  }
-  if (
-    /suhrkamp|fischer|beck\b|rowohlt|campus|insel|wallstein|kiepenheuer|wagenbach|alibri|budrich|reclam|hanser|piper|ullstein|dtv|matthes|diaphanes|velbrück|oekom|dietz|vsa|nautilus/.test(
-      p
-    )
-  ) {
-    return 'RQ₃ · Critical & Secular-Humanist';
-  }
-  return 'Academic & Philosophical';
+interface RechartsTooltipItem {
+  name?: string;
+  dataKey?: string;
+  value?: number | string;
+  color?: string;
+  fill?: string;
 }
+
+interface CustomYearlyTooltipProps {
+  active?: boolean;
+  payload?: RechartsTooltipItem[];
+  label?: string | number;
+}
+
+const CustomYearlyTooltip: React.FC<CustomYearlyTooltipProps> = ({ active, payload, label }) => {
+  if (active && payload && payload.length) {
+    const nonZero = [...payload]
+      .filter((item) => Number(item.value) > 0)
+      .sort((a, b) => (Number(b.value) || 0) - (Number(a.value) || 0));
+    const total = nonZero.reduce((acc, item) => acc + (Number(item.value) || 0), 0);
+    const topShown = nonZero.slice(0, 14);
+    const remainingCount = Math.max(0, nonZero.length - topShown.length);
+
+    return (
+      <div className="bg-obsidian-900/95 backdrop-blur-xl border border-white/15 p-3 rounded-lg shadow-archival min-w-[235px]">
+        <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-white/10">
+          <div className="flex items-center gap-1.5">
+            <Calendar className="w-3 h-3 text-traditional" />
+            <span className="font-serif font-bold text-sm text-parchment-50">
+              Jahrgang {label}
+            </span>
+          </div>
+          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-parchment-200">
+            Σ = {total.toLocaleString()} ({nonZero.length} Imprints)
+          </span>
+        </div>
+        <div className="space-y-1">
+          {topShown.map((entry, index) => (
+            <div key={index} className="flex items-center justify-between gap-3 text-[11px]">
+              <div className="flex items-center gap-1.5 truncate">
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: entry.color }}
+                />
+                <span className="text-parchment-200 truncate max-w-[145px]">{entry.name}</span>
+              </div>
+              <span
+                className="font-mono font-semibold tabular-nums"
+                style={{ color: entry.color }}
+              >
+                {Number(entry.value).toLocaleString()}
+              </span>
+            </div>
+          ))}
+          {remainingCount > 0 && (
+            <div className="text-[10px] font-mono text-parchment-300 pt-1 border-t border-white/5">
+              + {remainingCount} additional active imprints in {label}
+            </div>
+          )}
+        </div>
+        <div className="mt-2 pt-1.5 border-t border-white/10 flex items-center justify-between text-[9px] font-mono text-traditional">
+          <span>Click point to slice LDA by Year</span>
+          <span>→</span>
+        </div>
+      </div>
+    );
+  }
+  return null;
+};
+
+interface TopicSeriesMetaItem {
+  key: string;
+  displayLabel: string;
+  color: string;
+}
+
+interface CustomDecadeTooltipProps {
+  active?: boolean;
+  payload?: RechartsTooltipItem[];
+  label?: string | number;
+  topicSeriesMeta: TopicSeriesMetaItem[];
+}
+
+const CustomDecadeTooltip: React.FC<CustomDecadeTooltipProps> = ({
+  active,
+  payload,
+  label,
+  topicSeriesMeta,
+}) => {
+  if (active && payload && payload.length) {
+    const sorted = [...payload]
+      .filter((p) => Number(p.value) > 0)
+      .sort((a, b) => (Number(b.value) || 0) - (Number(a.value) || 0))
+      .slice(0, 10);
+
+    return (
+      <div className="bg-obsidian-900/95 backdrop-blur-xl border border-white/15 p-3 rounded-lg shadow-archival min-w-[245px]">
+        <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-white/10">
+          <span className="font-serif font-bold text-sm text-parchment-50">
+            Decade Cohort: {label}
+          </span>
+          <span className="font-mono text-[10px] text-traditional">Topic Share %</span>
+        </div>
+        <div className="space-y-1">
+          {sorted.map((entry, idx) => {
+            const meta = topicSeriesMeta.find(
+              (m) => m.key === entry.dataKey || m.displayLabel === entry.name
+            );
+            return (
+              <div key={idx} className="flex items-center justify-between gap-3 text-[11px]">
+                <div className="flex items-center gap-1.5 truncate">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: meta?.color || entry.color || entry.fill }}
+                  />
+                  <span className="font-mono text-parchment-200 truncate max-w-[180px]">
+                    {meta?.displayLabel || entry.name}
+                  </span>
+                </div>
+                <span className="font-mono font-semibold tabular-nums text-parchment-50">
+                  {Number(entry.value).toFixed(1)}%
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+  return null;
+};
 
 export const TrendsGraph: React.FC<TrendsGraphProps> = ({
   data,
@@ -422,15 +480,22 @@ export const TrendsGraph: React.FC<TrendsGraphProps> = ({
   );
 
   // Transform decadeBreakdown = { "1970s": { "Topic 1": 12.3, ... }, ... } into Recharts array
-  const decadeChartData = Object.entries(decadeBreakdown).map(([decLabel, topicMap]) => ({
-    decade: decLabel,
-    ...(topicMap || {}),
-  }));
+  const decadeChartData = useMemo(
+    () =>
+      Object.entries(decadeBreakdown).map(([decLabel, topicMap]) => ({
+        decade: decLabel,
+        ...(topicMap || {}),
+      })),
+    [decadeBreakdown]
+  );
 
-  const topicKeys =
-    decadeChartData.length > 0
-      ? Object.keys(decadeChartData[0]).filter((k) => k !== 'decade')
-      : [];
+  const topicKeys = useMemo(
+    () =>
+      decadeChartData.length > 0
+        ? Object.keys(decadeChartData[0]).filter((k) => k !== 'decade')
+        : [],
+    [decadeChartData]
+  );
 
   // Map each "Topic N" key to its rich Topic metadata (assigned/custom label, regime color, 1970s->2020s Δ)
   const topicSeriesMeta = useMemo(() => {
@@ -475,104 +540,6 @@ export const TrendsGraph: React.FC<TrendsGraphProps> = ({
   };
 
   const showAllTopics = () => setHiddenTopics({});
-
-  const CustomYearlyTooltip = ({ active, payload, label }: any) => {
-    if (active && payload && payload.length) {
-      const nonZero = [...payload]
-        .filter((item: any) => Number(item.value) > 0)
-        .sort((a: any, b: any) => (Number(b.value) || 0) - (Number(a.value) || 0));
-      const total = nonZero.reduce((acc: number, item: any) => acc + (Number(item.value) || 0), 0);
-      const topShown = nonZero.slice(0, 14);
-      const remainingCount = Math.max(0, nonZero.length - topShown.length);
-
-      return (
-        <div className="bg-obsidian-900/95 backdrop-blur-xl border border-white/15 p-3 rounded-lg shadow-archival min-w-[235px]">
-          <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-white/10">
-            <div className="flex items-center gap-1.5">
-              <Calendar className="w-3 h-3 text-traditional" />
-              <span className="font-serif font-bold text-sm text-parchment-50">
-                Jahrgang {label}
-              </span>
-            </div>
-            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-parchment-200">
-              Σ = {total.toLocaleString()} ({nonZero.length} Imprints)
-            </span>
-          </div>
-          <div className="space-y-1">
-            {topShown.map((entry: any, index: number) => (
-              <div key={index} className="flex items-center justify-between gap-3 text-[11px]">
-                <div className="flex items-center gap-1.5 truncate">
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: entry.color }}
-                  />
-                  <span className="text-parchment-200 truncate max-w-[145px]">{entry.name}</span>
-                </div>
-                <span
-                  className="font-mono font-semibold tabular-nums"
-                  style={{ color: entry.color }}
-                >
-                  {Number(entry.value).toLocaleString()}
-                </span>
-              </div>
-            ))}
-            {remainingCount > 0 && (
-              <div className="text-[10px] font-mono text-parchment-300 pt-1 border-t border-white/5">
-                + {remainingCount} additional active imprints in {label}
-              </div>
-            )}
-          </div>
-          <div className="mt-2 pt-1.5 border-t border-white/10 flex items-center justify-between text-[9px] font-mono text-traditional">
-            <span>Click point to slice LDA by Year</span>
-            <span>→</span>
-          </div>
-        </div>
-      );
-    }
-    return null;
-  };
-
-  const CustomDecadeTooltip = ({ active, payload, label }: any) => {
-    if (active && payload && payload.length) {
-      const sorted = [...payload]
-        .filter((p: any) => Number(p.value) > 0)
-        .sort((a: any, b: any) => (b.value || 0) - (a.value || 0))
-        .slice(0, 10);
-
-      return (
-        <div className="bg-obsidian-900/95 backdrop-blur-xl border border-white/15 p-3 rounded-lg shadow-archival min-w-[245px]">
-          <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-white/10">
-            <span className="font-serif font-bold text-sm text-parchment-50">
-              Decade Cohort: {label}
-            </span>
-            <span className="font-mono text-[10px] text-traditional">Topic Share %</span>
-          </div>
-          <div className="space-y-1">
-            {sorted.map((entry: any, idx: number) => {
-              const meta = topicSeriesMeta.find((m) => m.key === entry.dataKey || m.displayLabel === entry.name);
-              return (
-                <div key={idx} className="flex items-center justify-between gap-3 text-[11px]">
-                  <div className="flex items-center gap-1.5 truncate">
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: meta?.color || entry.color || entry.fill }}
-                    />
-                    <span className="font-mono text-parchment-200 truncate max-w-[180px]">
-                      {meta?.displayLabel || entry.name}
-                    </span>
-                  </div>
-                  <span className="font-mono font-semibold tabular-nums text-parchment-50">
-                    {Number(entry.value).toFixed(1)}%
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      );
-    }
-    return null;
-  };
 
   return (
     <motion.div
@@ -900,7 +867,7 @@ export const TrendsGraph: React.FC<TrendsGraphProps> = ({
             <LineChart
               data={data}
               margin={{ top: 8, right: 14, left: -14, bottom: 4 }}
-              onClick={(e: any) => {
+              onClick={(e: { activeLabel?: string | number } | null) => {
                 if (e && e.activeLabel && onYearClick) {
                   onYearClick(Number(e.activeLabel));
                 }
@@ -974,9 +941,19 @@ export const TrendsGraph: React.FC<TrendsGraphProps> = ({
                       stroke: '#070709',
                       strokeWidth: 1.5,
                       cursor: 'pointer',
-                      onClick: (_: any, payload: any) => {
-                        if (payload && payload.payload && onYearClick) {
-                          const yVal = payload.payload.year ?? payload.payload.year_clean;
+                      onClick: (arg1: unknown, arg2: unknown) => {
+                        const extractPayload = (obj: unknown): { year?: number | string; year_clean?: number | string } | undefined => {
+                          if (obj && typeof obj === 'object' && 'payload' in obj) {
+                            const inner = (obj as { payload?: unknown }).payload;
+                            if (inner && typeof inner === 'object') {
+                              return inner as { year?: number | string; year_clean?: number | string };
+                            }
+                          }
+                          return undefined;
+                        };
+                        const row = extractPayload(arg1) ?? extractPayload(arg2);
+                        if (row && onYearClick) {
+                          const yVal = row.year ?? row.year_clean;
                           if (yVal) onYearClick(Number(yVal));
                         }
                       },
@@ -989,7 +966,7 @@ export const TrendsGraph: React.FC<TrendsGraphProps> = ({
             <LineChart
               data={decadeChartData}
               margin={{ top: 8, right: 14, left: -14, bottom: 4 }}
-              onClick={(e: any) => {
+              onClick={(e: { activeLabel?: string | number } | null) => {
                 if (e && e.activeLabel && onDecadeClick) {
                   const num = parseInt(String(e.activeLabel).replace(/\D/g, ''), 10);
                   if (!isNaN(num)) onDecadeClick(num);
@@ -1017,7 +994,7 @@ export const TrendsGraph: React.FC<TrendsGraphProps> = ({
                 tickFormatter={(v) => `${v}%`}
                 fontFamily="JetBrains Mono, monospace"
               />
-              <Tooltip content={<CustomDecadeTooltip />} />
+              <Tooltip content={<CustomDecadeTooltip topicSeriesMeta={topicSeriesMeta} />} />
               {topicSeriesMeta.map((meta) => {
                 if (hiddenTopics[meta.key]) return null;
                 const isSelected = selectedTopicIndex === meta.index;
@@ -1045,7 +1022,7 @@ export const TrendsGraph: React.FC<TrendsGraphProps> = ({
             <BarChart
               data={decadeChartData}
               margin={{ top: 8, right: 14, left: -14, bottom: 4 }}
-              onClick={(e: any) => {
+              onClick={(e: { activeLabel?: string | number } | null) => {
                 if (e && e.activeLabel && onDecadeClick) {
                   const num = parseInt(String(e.activeLabel).replace(/\D/g, ''), 10);
                   if (!isNaN(num)) onDecadeClick(num);
@@ -1073,7 +1050,7 @@ export const TrendsGraph: React.FC<TrendsGraphProps> = ({
                 tickFormatter={(v) => `${v}%`}
                 fontFamily="JetBrains Mono, monospace"
               />
-              <Tooltip content={<CustomDecadeTooltip />} />
+              <Tooltip content={<CustomDecadeTooltip topicSeriesMeta={topicSeriesMeta} />} />
               {topicSeriesMeta.map((meta) => {
                 if (hiddenTopics[meta.key]) return null;
                 return (

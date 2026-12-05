@@ -1,9 +1,9 @@
 {
-  "generated_at_epoch": 1794240162,
-  "computation_seconds": 139.94,
+  "generated_at_epoch": 1796499889,
+  "computation_seconds": 141.32,
   "total_precomputed_permutations": 4196,
   "archive_path": "app/precomputed_permutations.pkl.gz",
-  "archive_size_mb": 15.82,
+  "archive_size_mb": 4.68,
   "grid_breakdown": {
     "mode_x_all_k": 116,
     "mode_x_all_k_x_decade": 696,

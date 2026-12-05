@@ -97,14 +97,18 @@ const BlurText: React.FC<BlurTextProps> = ({
           duration: totalDuration,
           times,
           delay: (index * delay) / 1000,
-          ease: easing as any
+          ease: easing as Transition['ease']
         };
 
         return (
           <motion.span
             key={index}
-            initial={fromSnapshot as any}
-            animate={inView ? (animateKeyframes as any) : (fromSnapshot as any)}
+            initial={fromSnapshot as Record<string, string | number>}
+            animate={
+              inView
+                ? (animateKeyframes as Record<string, Array<string | number>>)
+                : (fromSnapshot as Record<string, string | number>)
+            }
             transition={spanTransition}
             onAnimationComplete={index === elements.length - 1 ? onAnimationComplete : undefined}
             style={{

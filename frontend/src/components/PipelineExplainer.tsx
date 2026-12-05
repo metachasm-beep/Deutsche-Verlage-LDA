@@ -18,13 +18,15 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { InfoTooltip } from './InfoTooltip';
-import { BoostSignifiersEditor, DEFAULT_BALANCED_BOOST_WORDS } from './BoostSignifiersEditor';
+import { BoostSignifiersEditor } from './BoostSignifiersEditor';
+import { DEFAULT_BALANCED_BOOST_WORDS } from '../constants/observatoryConstants';
+import type { DataSummary, LayerLengthStats, LemmaInspectorResponse, RobustnessTelemetry, TokenAttritionStage } from '../types/observatory';
 
 import { type LDAMode, type ModeComparisonRow, type SLDADiagnostics } from '../hooks/useLDA';
 import { ldaClientAdapter } from '../adapters/ldaClientAdapter';
 
 interface PipelineExplainerProps {
-  summary: any;
+  summary: DataSummary | null;
   vocabSize: number;
   numTopics: number;
   coherenceScore: number;
@@ -40,7 +42,7 @@ interface PipelineExplainerProps {
   onAddBoostWords?: (rawInput: string) => void;
   onRemoveBoostWord?: (word: string) => void;
   onResetBoostWords?: () => void;
-  robustnessTelemetry?: any;
+  robustnessTelemetry?: RobustnessTelemetry | null;
 }
 
 const DEFAULT_SEED_LEXICONS: Record<string, string[]> = {
@@ -75,7 +77,7 @@ const PIPELINE_STAGES = [
     bgAccent: 'bg-traditional/10',
     formula: 'D = 10,612,079 Passages (100% Modeled) · 10,008,751 Unique Works · 27,354 Complete Full-Text Books · 894.18M Words · 127 Shards',
     summary:
-      'Ingests and models 100% of the official DNB OpenData MARC21-XML Bulk Dump (Packages 1–5, 40.10M total records scanned · 10,042,681 German works · 10,612,079 passages) across all 4 Complete-Works Pathways & Cython CountVectorizer + Sparse Online Variational Bayes Posterior Fusion.',
+      'Ingests and models 100% of the official DNB OpenData MARC21-XML Bulk Dump (Packages 1–5, 40.10M total records scanned · 10,008,751 unique German works · 10,612,079 passages) across all 4 Complete-Works Pathways & Cython CountVectorizer + Sparse Online Variational Bayes Posterior Fusion.',
     details: [
       'Combines MARC21 Tag 245$a/$b (Title/Subtitle), Tag 264$b/$c (Imprint/Year across 713,838 raw imprint strings / 109 canonical publishers), Tag 520$a (Abstract), Tags 650/689$a (GND Subject Headings), and Tag 856$u (/04/text TOCs, /34 OA & Reihe O EPUBs/PDFs, services.dnb.de/deposit.dnb.de Inhaltstexte) across all 102 DNB Sachgruppen.',
       'Verified across 127 Parquet shards (10,008,751 deduplicated base titles · 10,612,079 passages · 894.18M words): Tier 1 holds 27,354 complete multi-chapter full-text books & dissertations (542,653 passages · 533.77M words = 59.7% of all words: 22,879 DNB /34 OA books, 4,289 HTRC § 60d print books, 238 Cloud/GBV/IA OA books); Tier 2 holds 162,963 digitized /04 & GBV Tables of Contents (165,695 docs · 66.36M words); Tier 3 holds 332,417 substantive publisher blurbs & abstracts (>=100w · 62.87M words); and Tier 4 provides the 9,533,015-work DNB MARC21 bibliographic backbone (<100w · 231.19M words, strictly respecting § 95a UrhG DRM on commercial Reihe O e-books).',
@@ -277,7 +279,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
 }) => {
   const [activeStage, setActiveStage] = useState<number>(6);
   const [vocabLookupQuery, setVocabLookupQuery] = useState<string>('');
-  const [lemmaInspectorData, setLemmaInspectorData] = useState<any | null>(null);
+  const [lemmaInspectorData, setLemmaInspectorData] = useState<LemmaInspectorResponse | null>(null);
   const resolvedSeeds =
     seedLexicons && Object.keys(seedLexicons).length > 0 ? seedLexicons : DEFAULT_SEED_LEXICONS;
   const resolvedBoostWords =
@@ -285,16 +287,21 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
       ? religiousBoostWords
       : DEFAULT_BALANCED_BOOST_WORDS;
 
-  useEffect(() => {
-    const q = vocabLookupQuery.trim();
-    if (!q) {
+  const trimmedVocabQuery = vocabLookupQuery.trim();
+  const [prevTrimmedQuery, setPrevTrimmedQuery] = useState(trimmedVocabQuery);
+  if (trimmedVocabQuery !== prevTrimmedQuery) {
+    setPrevTrimmedQuery(trimmedVocabQuery);
+    if (!trimmedVocabQuery) {
       setLemmaInspectorData(null);
-      return;
     }
+  }
+
+  useEffect(() => {
+    if (!trimmedVocabQuery) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        const data = await ldaClientAdapter.inspectGermanLemma(q, ldaMode);
+        const data = await ldaClientAdapter.inspectGermanLemma(trimmedVocabQuery, ldaMode);
         if (!cancelled && data && data.valid !== false) {
           setLemmaInspectorData(data);
         }
@@ -306,15 +313,17 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [vocabLookupQuery, ldaMode]);
+  }, [trimmedVocabQuery, ldaMode]);
 
   // Animate through stages 1..6 when isTraining is active
+  const [prevIsTraining, setPrevIsTraining] = useState(isTraining);
+  if (isTraining !== prevIsTraining) {
+    setPrevIsTraining(isTraining);
+    setActiveStage(isTraining ? 1 : 6);
+  }
+
   useEffect(() => {
-    if (!isTraining) {
-      setActiveStage(6);
-      return;
-    }
-    setActiveStage(1);
+    if (!isTraining) return;
     const interval = setInterval(() => {
       setActiveStage((prev) => (prev < 6 ? prev + 1 : 1));
     }, 900);
@@ -342,7 +351,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
     primary_cloud_oa_fulltext: 15,
     primary_fulltext: 3,
   };
-  const layerLengthStats: Record<string, any> = summary?.document_length_distribution?.by_layer || {};
+  const layerLengthStats: Record<string, LayerLengthStats> = summary?.document_length_distribution?.by_layer || {};
   const primaryWorksByLayer: Record<string, number> = summary?.master_manifest?.works_by_primary_layer || {
     dnb_oa_fullbook: 14286,
     dnb_oa_fulltext_pdf_epub: 5629,
@@ -1491,7 +1500,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
             : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
           : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300';
 
-        const localWordStages: any[] = [];
+        const localWordStages: TokenAttritionStage[] = [];
 
         const corpusWideStages = robustnessTelemetry?.token_attrition_funnel?.stages || [
           {
@@ -1646,7 +1655,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
                   lemmaInspectorData.topic_hits.length > 0 && (
                     <div className="pt-2 border-t border-white/[0.07] flex flex-wrap items-center gap-2 font-mono text-[10px]">
                       <span className="text-emerald-300 font-bold">Posterior Topic Salience P(w | z_k):</span>
-                      {lemmaInspectorData.topic_hits.map((th: any, idx: number) => (
+                      {lemmaInspectorData.topic_hits.map((th, idx: number) => (
                         <span
                           key={idx}
                           className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-parchment-100"
@@ -1660,7 +1669,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-2.5">
-              {displayedStages.map((st: any, idx: number) => {
+              {displayedStages.map((st: TokenAttritionStage, idx: number) => {
                 const isPrunedHere = st.status === 'pruned';
                 const isInactiveAfterPrune = hasQuery && st.tokens_remaining === 0 && !isPrunedHere;
                 return (

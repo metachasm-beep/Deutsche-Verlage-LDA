@@ -115,8 +115,9 @@ export const Marc21FullTextModal: React.FC<Marc21FullTextModalProps> = ({
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: Marc21FullDocumentPayload = await res.json();
       setPayload(data);
-    } catch (err: any) {
+    } catch (err: unknown) {
       // Graceful fallback using whatever is already in the card
+      const errMessage = err instanceof Error ? err.message : 'Fallback mode active';
       const fallbackYear = String(targetDoc.year || targetDoc.date || 'o. J.');
       const fallbackText = targetDoc.snippet || 'No extended full text available for this catalog record.';
       setPayload({
@@ -148,7 +149,7 @@ export const Marc21FullTextModal: React.FC<Marc21FullTextModalProps> = ({
           },
         ],
       });
-      setErrorMsg(err?.message || 'Fallback mode active');
+      setErrorMsg(errMessage);
     } finally {
       setLoading(false);
       setLoadingMore(false);

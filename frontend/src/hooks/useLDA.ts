@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { ldaClientAdapter } from '../adapters/ldaClientAdapter';
-
-const API_BASE = '';
+import type { Topic, RepresentativeDoc } from '../components/TopicModelViz';
+import type {
+  DataSummary,
+  LDAModeMeta,
+  RobustnessTelemetry,
+  ProvenanceTiersReport,
+  ConceptualDriftReport,
+  TrendRow,
+} from '../types/observatory';
 
 export interface CoherencePoint {
   k: number;
@@ -146,34 +153,34 @@ export interface QuantedaSTMReport {
 export const useLDA = () => {
   const [isTraining, setIsTraining] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
-  const [trendsData, setTrendsData] = useState<any[]>([]);
-  const [summary, setSummary] = useState<any>(null);
-  const [topics, setTopics] = useState<any[]>([]);
+  const [trendsData, setTrendsData] = useState<TrendRow[]>([]);
+  const [summary, setSummary] = useState<DataSummary | null>(null);
+  const [topics, setTopics] = useState<Topic[]>([]);
   const [numTopics, setNumTopics] = useState<number>(12);
   const [ldaMode, setLdaMode] = useState<LDAMode>('unsupervised');
-  const [ldaModeMeta, setLdaModeMeta] = useState<any>(null);
+  const [ldaModeMeta, setLdaModeMeta] = useState<LDAModeMeta | null>(null);
   const [modesComparison, setModesComparison] = useState<ModeComparisonRow[]>([]);
   const [sldaDiagnostics, setSldaDiagnostics] = useState<SLDADiagnostics | null>(null);
   const [corpusDocuments, setCorpusDocuments] = useState<number>(10612079);
   const [vocabSize, setVocabSize] = useState<number>(38416);
-  const [coherenceScore, setCoherenceScore] = useState<number>(-2.4760);
+  const [coherenceScore, setCoherenceScore] = useState<number>(-2.5027);
   const [cvCoherence, setCvCoherence] = useState<number | null>(null);
   const [coherenceGrid, setCoherenceGrid] = useState<CoherencePoint[]>([]);
   const [recommendedRegimes, setRecommendedRegimes] = useState<RegimePreset[]>([]);
   const [publisherArchetypes, setPublisherArchetypes] = useState<PublisherArchetypeRow[]>([]);
   const [decadeBreakdown, setDecadeBreakdown] = useState<Record<string, Record<string, number>>>({});
-  const [representativeDocs, setRepresentativeDocs] = useState<Record<number, any[]>>({});
+  const [representativeDocs, setRepresentativeDocs] = useState<Record<number, RepresentativeDoc[]>>({});
   const [seedLexicons, setSeedLexicons] = useState<Record<string, string[]>>({});
   const [religiousBoostWords, setReligiousBoostWords] = useState<string[]>([]);
-  const [conceptualDrift, setConceptualDrift] = useState<any>(null);
+  const [conceptualDrift, setConceptualDrift] = useState<ConceptualDriftReport | null>(null);
   const [quantedaStm, setQuantedaStm] = useState<QuantedaSTMReport | null>(null);
-  const [robustnessTelemetry, setRobustnessTelemetry] = useState<any>(null);
+  const [robustnessTelemetry, setRobustnessTelemetry] = useState<RobustnessTelemetry | null>(null);
   const [provenanceTier, setProvenanceTier] = useState<ProvenanceTier>('all');
   const [corpusScope, setCorpusScope] = useState<CorpusScope>('all_dnb');
   const [fieldBalance, setFieldBalance] = useState<FieldBalance>('raw');
   const [tierFixedEffects, setTierFixedEffects] = useState<boolean>(true);
   const [fieldFixedEffects, setFieldFixedEffects] = useState<boolean>(false);
-  const [provenanceTiersSummary, setProvenanceTiersSummary] = useState<any>(null);
+  const [provenanceTiersSummary, setProvenanceTiersSummary] = useState<ProvenanceTiersReport | null>(null);
   const [activeFilters, setActiveFilters] = useState<{
     year: number | null;
     decade: number | null;
@@ -189,11 +196,7 @@ export const useLDA = () => {
     try {
       const targetScope = scopeOverride ?? corpusScope;
       const targetBal = fieldBalOverride ?? fieldBalance;
-      const res = await fetch(
-        `${API_BASE}/api/provenance-tiers?corpus_scope=${encodeURIComponent(targetScope)}&field_balance=${encodeURIComponent(targetBal)}`
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await ldaClientAdapter.fetchProvenanceTiers(targetScope, targetBal);
       setProvenanceTiersSummary(data);
     } catch (e) {
       console.error("Failed to fetch provenance tiers report", e);
@@ -202,8 +205,7 @@ export const useLDA = () => {
 
   const fetchConceptualDrift = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/conceptual-drift`);
-      const data = await res.json();
+      const data = await ldaClientAdapter.fetchConceptualDrift();
       setConceptualDrift(data);
     } catch (e) {
       console.error("Failed to fetch conceptual drift", e);
@@ -223,15 +225,13 @@ export const useLDA = () => {
       const targetFe = tierFeOverride !== undefined ? tierFeOverride : tierFixedEffects;
       const targetFieldFe = fieldFeOverride !== undefined ? fieldFeOverride : fieldFixedEffects;
       const targetBal = fieldBalOverride ?? fieldBalance;
-      const params = new URLSearchParams();
-      if (targetTier && targetTier !== 'all') params.set('provenance_tier', targetTier);
-      params.set('corpus_scope', targetScope);
-      if (targetBal !== 'raw') params.set('field_balance', targetBal);
-      if (targetTier === 'all' && targetFe) params.set('tier_fe', 'true');
-      if (targetTier === 'all' && targetFieldFe) params.set('field_fe', 'true');
-      const res = await fetch(`${API_BASE}/api/quanteda-stm?${params.toString()}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data: QuantedaSTMReport = await res.json();
+      const data = await ldaClientAdapter.fetchQuantedaStm({
+        provenanceTier: targetTier,
+        corpusScope: targetScope,
+        fieldBalance: targetBal,
+        includeTierFe: targetFe,
+        includeFieldFe: targetFieldFe,
+      });
       setQuantedaStm(data);
     } catch (e) {
       console.error("Failed to fetch Quanteda Keyness & STM report", e);
@@ -381,18 +381,7 @@ export const useLDA = () => {
   const uploadDataset = async (file: File) => {
     setIsUploading(true);
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-
-      const res = await fetch(`${API_BASE}/api/upload-dataset`, {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (!res.ok) {
-        throw new Error(await res.text());
-      }
-
+      await ldaClientAdapter.uploadDataset(file);
       await fetchSummary();
       await fetchTrends();
       await runLDA(null, null, numTopics, ldaMode);
@@ -408,7 +397,7 @@ export const useLDA = () => {
   const resetToMock = async () => {
     setIsUploading(true);
     try {
-      await fetch(`${API_BASE}/api/reset-to-mock`, { method: 'POST' });
+      await ldaClientAdapter.resetToMock();
       await fetchSummary();
       await fetchTrends();
       await runLDA(null, null, numTopics, 'unsupervised');
@@ -454,8 +443,7 @@ export const useLDA = () => {
 
   const resetCustomSeeds = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/reset-seeds`, { method: 'POST' });
-      const data = await res.json();
+      const data = await ldaClientAdapter.resetCustomSeeds();
       if (data.seed_lexicons) setSeedLexicons(data.seed_lexicons);
       await runLDA(
         activeFilters.year,
@@ -481,16 +469,9 @@ export const useLDA = () => {
     const optimistic = Array.from(new Set([...religiousBoostWords, ...cleanedTokens]));
     setReligiousBoostWords(optimistic);
     try {
-      const res = await fetch(`${API_BASE}/api/boost-words`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'add', word: rawInput }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.religious_boost_words)) {
-          setReligiousBoostWords(data.religious_boost_words);
-        }
+      const data = await ldaClientAdapter.mutateBoostWords('add', rawInput);
+      if (Array.isArray(data.religious_boost_words)) {
+        setReligiousBoostWords(data.religious_boost_words);
       }
       await fetchTopics(
         ldaMode,
@@ -513,16 +494,9 @@ export const useLDA = () => {
     const target = wordToRemove.trim().toLowerCase();
     setReligiousBoostWords((prev) => prev.filter((w) => w !== target));
     try {
-      const res = await fetch(`${API_BASE}/api/boost-words`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'remove', word: target }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.religious_boost_words)) {
-          setReligiousBoostWords(data.religious_boost_words);
-        }
+      const data = await ldaClientAdapter.mutateBoostWords('remove', target);
+      if (Array.isArray(data.religious_boost_words)) {
+        setReligiousBoostWords(data.religious_boost_words);
       }
       await fetchTopics(
         ldaMode,
@@ -543,12 +517,9 @@ export const useLDA = () => {
 
   const resetBoostWords = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/reset-boost-words`, { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.religious_boost_words)) {
-          setReligiousBoostWords(data.religious_boost_words);
-        }
+      const data = await ldaClientAdapter.resetBoostWords();
+      if (Array.isArray(data.religious_boost_words)) {
+        setReligiousBoostWords(data.religious_boost_words);
       }
       await fetchTopics(
         ldaMode,
@@ -574,12 +545,14 @@ export const useLDA = () => {
     regimeOverride: string = ''
   ) => {
     // Optimistically update local topics state immediately
-    setTopics((prev: any[]) =>
+    setTopics((prev: Topic[]) =>
       prev.map((t) => {
         if (t.id !== topicId) return t;
         const defaultLbl = t.default_label || `Topic ${topicId + 1}`;
         const resolvedCustom = customLabel.trim() || defaultLbl;
-        const nextArch = { ...(t.archetype || {}) };
+        const nextArch = {
+          ...(t.archetype || { label: 'Hybrid / Cross-Discursive', confidence: 0 }),
+        };
         if (regimeOverride.trim()) {
           nextArch.original_label = nextArch.original_label || nextArch.label;
           nextArch.label = regimeOverride.trim();
@@ -615,11 +588,13 @@ export const useLDA = () => {
   };
 
   const resetTopicLabel = async (topicId?: number) => {
-    setTopics((prev: any[]) =>
+    setTopics((prev: Topic[]) =>
       prev.map((t) => {
         if (topicId !== undefined && t.id !== topicId) return t;
         const defaultLbl = t.default_label || `Topic ${t.id + 1}`;
-        const nextArch = { ...(t.archetype || {}) };
+        const nextArch = {
+          ...(t.archetype || { label: 'Hybrid / Cross-Discursive', confidence: 0 }),
+        };
         if (nextArch.original_label) {
           nextArch.label = nextArch.original_label;
         }

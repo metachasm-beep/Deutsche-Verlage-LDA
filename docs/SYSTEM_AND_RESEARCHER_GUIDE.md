@@ -154,7 +154,7 @@ Every row in `dnb_corpus_part001.parquet` .. `dnb_corpus_part127.parquet` adhere
 
 ### 3.2 The 4 Archival Provenance Tiers & 12 Corpus Layers
 
-Because copyright law (*UrhG*) restricts raw redistribution of in-copyright commercial books while permitting text and data mining (*§ 60d UrhG* / DNBLab DTF), our harvester ([`harvester.py`](file:///f:/PhD%20AG/harvester.py) and `scripts/harvest_*.py`) fuses **four archival provenance tiers** across **12 corpus layers** (recorded in [`app/dnb_master_manifest_summary.json`](file:///f:/PhD%20AG/app/dnb_master_manifest_summary.json)):
+Because copyright law (*UrhG*) restricts raw redistribution of in-copyright commercial books while permitting text and data mining (*§ 60d UrhG* / DNBLab DTF), our harvesting suite ([`scripts/dnb_harvester.py`](file:///f:/PhD%20AG/scripts/dnb_harvester.py), [`scripts/gbv_harvester.py`](file:///f:/PhD%20AG/scripts/gbv_harvester.py), and [`scripts/hathitrust_fullbook_harvester.py`](file:///f:/PhD%20AG/scripts/hathitrust_fullbook_harvester.py)) fuses **four archival provenance tiers** across **12 corpus layers** (recorded in [`app/dnb_master_manifest_summary.json`](file:///f:/PhD%20AG/app/dnb_master_manifest_summary.json)):
 
 | Provenance Tier | `corpus_layer` Identifier | Passages / Works | Description & Acquisition Pathway |
 | :--- | :--- | :--- | :--- |
@@ -256,7 +256,7 @@ To guarantee instantaneous (`< 15 ms`) response times without running the LDA pi
 | [`app/data_summary.json`](file:///f:/PhD%20AG/app/data_summary.json) | `0.34 MB` | Pre-aggregated corpus summary (`10,612,079` passages, `10,042,681` works, `894,184,957` words, `109` publisher counts, year-by-year trends `1970–2025`, and 12 corpus layer counts). |
 | [`app/conceptual_drift_report.json`](file:///f:/PhD%20AG/app/conceptual_drift_report.json) | `0.14 MB` | Diachronic word-shift and semantic drift trajectories (`1970s–2020s`) for key German theological, self-help, and secular-critical concepts (e.g., *Sünde → Trauma*, *Seelsorge → Achtsamkeit*, *Gnade → Resilienz*). |
 | [`app/custom_topic_labels.json`](file:///f:/PhD%20AG/app/custom_topic_labels.json) | Dynamic | Persistent JSON store saving researcher-edited primary topic labels (`custom_label`), ideological regime overrides (`regime_override`), and multi-label tags (`assigned_labels`). |
-| [`app/custom_seed_lexicons.json`](file:///f:/PhD%20AG/app/custom_seed_lexicons.json) | Dynamic | Persistent JSON store saving researcher modifications to the asymmetric $\eta$ seed lexicons (`POST /api/update-seeds`). |
+| `app/custom_seed_lexicons.json` | Dynamic | Persistent JSON store saving researcher modifications to the asymmetric $\eta$ seed lexicons (`POST /api/update-seeds`). |
 
 ---
 
@@ -303,7 +303,7 @@ A researcher can switch between four distinct Bayesian modeling paradigms in [`l
 | `seed_boost` | `15.0` | Float $\in [1.0, 50.0]$ | Prior pseudocount multiplier assigned to seed lemmas $w \in \mathcal{S}_r$ in the asymmetric $\boldsymbol{\eta}$ matrix (`seeded` and `supervised` modes). |
 | `base_eta` | `0.01` | Float $\in [0.005, 0.25]$ | Baseline Dirichlet prior $\eta_0$ assigned to non-seed vocabulary words in the asymmetric $\boldsymbol{\eta}$ matrix. |
 | `passes` | `15` | Integer $\ge 1$ | Number of full-corpus variational EM passes during batch sub-corpus training. |
-| `chunksize` | `1500` (batch) / `85000` (federated) | Integer | Number of passages processed per variational E-step mini-batch (`85,000` rows = 1 Parquet shard in [`scripts/run_federated_online_lda.py`](file:///f:/PhD%20AG/scripts/run_federated_online_lda.py)). |
+| `chunksize` | `1500` (batch) / `85000` (federated) | Integer | Number of passages processed per variational E-step mini-batch (`85,000` rows = 1 Parquet shard in [`lda_pipeline.py`](file:///f:/PhD%20AG/lda_pipeline.py)). |
 | `decay` ($\kappa$) | `0.5` | Float $\in (0.5, 1.0]$ | Hoffman, Blei, & Bach (2010) Online Variational Bayes forgetting rate in learning step $\rho_t = (\tau_0 + t)^{-\kappa}$. |
 | `offset` ($\tau_0$) | `64.0` | Float $> 0$ | Online VB learning-rate downweighting offset preventing early shards from dominating $\exp(\mathbb{E}_q[\log \beta])$. |
 | `random_state` | `42` | Integer (`42..51` for $R=10$ runs) | Deterministic PRNG seed ensuring 100% bit-level reproducibility. |
@@ -407,7 +407,7 @@ All backend endpoints are served by [`app/main.py`](file:///f:/PhD%20AG/app/main
 | `POST /api/boost-words` | `{ action: "add"\|"remove", word }` or `{ religious_boost_words: [...] }` | Adds, deletes, or replaces Paradigm-2 boost signifiers with persistent storage (`app/custom_boost_words.json` locally, `/tmp/custom_boost_words.json` on Vercel) and immediate live modulation in Paradigms 2–4 (disabled in Paradigm 1 `unseeded`). |
 | `POST /api/reset-boost-words` | None | Restores the canonical symmetrically balanced `60` (`20 RQ₁ / 20 RQ₂ / 20 RQ₃`) boost signifiers and removes any custom override file. |
 | `GET /api/quanteda-stm` | `provenance_tier`, `corpus_scope`, `field_balance`, `include_tier_fe`, `include_field_fe` | Returns Dunning's Log-Likelihood Keyness ($G^2$) and 12-Topic STM regression tables across all 4 robustness ladder specifications (`Base`, `+ Tier FE`, `+ Tier & 8-Field FE`, and `IPW 1/8 WLS + Tier & 8-Field FE`). |
-| `GET /api/data-summary` | None | Returns master corpus telemetry (`count: 10,612,079`, `unique_books: 10,042,681`, `total_words: 894,184,957`, `publisher_directory`, `corpus_layers`, `pipeline_config`). |
+| `GET /api/data-summary` | None | Returns master corpus telemetry (`count: 10,612,079`, `unique_books: 10,008,751`, `total_words: 894,184,957`, `publisher_directory`, `corpus_layers`, `pipeline_config`). |
 | `GET /api/trends` | None | Returns year-by-year (`1970–2025`) passage and work counts across all German publishing houses. |
 | `GET /api/coherence-grid` | None | Returns empirical $U_{\text{Mass}}$ and $C_v$ coherence scores across $K \in [2, 30]$ and recommended regime inflection points ($K=12$ meso-level, $K=30$ macro-level). |
 | `GET /api/conceptual-drift` | None | Returns 6-decade semantic drift trajectories and word-shift scores for key German concepts. |
@@ -416,7 +416,7 @@ All backend endpoints are served by [`app/main.py`](file:///f:/PhD%20AG/app/main
 | `GET /api/topic-labels` | None | Returns all saved custom topic labels, regime overrides, and multi-label tags from [`app/custom_topic_labels.json`](file:///f:/PhD%20AG/app/custom_topic_labels.json). |
 | `POST /api/topic-labels` | `{ topic_id, lda_mode, custom_label, assigned_labels, regime_override }` | Persists edited primary topic labels, regime overrides, and custom multi-labels to disk and returns the updated label store. |
 | `POST /api/reset-topic-labels` | `{ topic_id?, lda_mode? }` | Resets a specific topic's label (or all topic labels) back to the canonical auto-assigned `default_label`. |
-| `POST /api/update-seeds` | `{ seed_lexicons, seed_boost, base_eta, num_topics, lda_mode }` | Updates custom $\eta$-seed lexicons in [`app/custom_seed_lexicons.json`](file:///f:/PhD%20AG/app/custom_seed_lexicons.json) and returns the re-projected posterior payload. |
+| `POST /api/update-seeds` | `{ seed_lexicons, seed_boost, base_eta, num_topics, lda_mode }` | Updates custom $\eta$-seed lexicons in `app/custom_seed_lexicons.json` and returns the re-projected posterior payload. |
 | `POST /api/reset-seeds` | None | Restores the canonical 173-word `ARCHETYPE_LEXICONS` defined in [`config.py`](file:///f:/PhD%20AG/config.py#L53-L88). |
 
 ---

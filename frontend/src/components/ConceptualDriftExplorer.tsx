@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -191,25 +191,27 @@ export const ConceptualDriftExplorer: React.FC<ConceptualDriftExplorerProps> = (
   const [searchFilter, setSearchFilter] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
 
-  useEffect(() => {
+  const [prevIdeologicalFilter, setPrevIdeologicalFilter] = useState<string | null | undefined>(ideologicalFilter);
+  if (ideologicalFilter !== prevIdeologicalFilter) {
+    setPrevIdeologicalFilter(ideologicalFilter);
     if (!ideologicalFilter) {
       setCategoryFilter('ALL');
-      return;
+    } else {
+      const nextCat =
+        ideologicalFilter === 'Traditional'
+          ? 'RQ1'
+          : ideologicalFilter === 'Neoliberal'
+          ? 'RQ2'
+          : 'RQ3';
+      setCategoryFilter(nextCat);
+      const rqToken =
+        nextCat === 'RQ1' ? 'RQ₁' : nextCat === 'RQ2' ? 'RQ₂' : 'RQ₃';
+      const match = signifiers.find((s) => s.category.includes(rqToken));
+      if (match) {
+        setSelectedLemma(match.lemma);
+      }
     }
-    const nextCat =
-      ideologicalFilter === 'Traditional'
-        ? 'RQ1'
-        : ideologicalFilter === 'Neoliberal'
-        ? 'RQ2'
-        : 'RQ3';
-    setCategoryFilter(nextCat);
-    const rqToken =
-      nextCat === 'RQ1' ? 'RQ₁' : nextCat === 'RQ2' ? 'RQ₂' : 'RQ₃';
-    const match = signifiers.find((s) => s.category.includes(rqToken));
-    if (match) {
-      setSelectedLemma(match.lemma);
-    }
-  }, [ideologicalFilter, signifiers]);
+  }
 
   const activeSignifier =
     signifiers.find((s) => s.lemma === selectedLemma) || signifiers[0];
@@ -402,7 +404,7 @@ export const ConceptualDriftExplorer: React.FC<ConceptualDriftExplorerProps> = (
                   <AreaChart
                     data={activeSignifier.decade_series}
                     margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
-                    onClick={(state: any) => {
+                    onClick={(state: { activeLabel?: string | number } | null) => {
                       if (state?.activeLabel && onDecadeClick) {
                         const decInt = parseInt(String(state.activeLabel).replace('s', ''), 10);
                         if (!isNaN(decInt)) onDecadeClick(decInt);

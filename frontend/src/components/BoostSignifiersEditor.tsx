@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Plus, X, RotateCcw, Search, Sparkles } from 'lucide-react';
 import clsx from 'clsx';
 import { InfoTooltip } from './InfoTooltip';
+import { DEFAULT_BALANCED_BOOST_WORDS } from '../constants/observatoryConstants';
 
 const RQ1_SET = new Set([
   'glaube', 'gott', 'kirche', 'erlösung', 'transzendenz', 'gnade', 'offenbarung',
@@ -33,20 +34,6 @@ const RQ3_SET = new Set([
   'staat', 'freiheit', 'moderne', 'diskurs', 'öffentlichkeit', 'soziologie', 'systemtheorie',
   'freidenker', 'materialismus', 'naturalismus', 'toleranz', 'menschenrechte',
 ]);
-
-export const DEFAULT_BALANCED_BOOST_WORDS: string[] = [
-  'glaube', 'gott', 'kirche', 'erlösung', 'transzendenz', 'gnade', 'offenbarung',
-  'seelsorge', 'predigt', 'theologie', 'religiös', 'christlich', 'bibel', 'liturgie',
-  'gemeinde', 'sakrament', 'gebet', 'ökumene', 'christentum', 'mystik',
-  'spiritualität', 'sinn', 'selbsthilfe', 'achtsamkeit', 'resilienz', 'meditation',
-  'heilung', 'selbstoptimierung', 'lebenshilfe', 'coaching', 'burnout', 'wohlbefinden',
-  'selbstliebe', 'selbstfürsorge', 'psychologie', 'therapie', 'seele', 'bewusstsein',
-  'gelassenheit', 'lebenskunst',
-  'ethik', 'moral', 'atheismus', 'kirchenkritik', 'religionskritik', 'säkularität',
-  'säkularisierung', 'aufklärung', 'humanismus', 'machtkritik', 'ideologiekritik',
-  'laizismus', 'pluralismus', 'demokratie', 'vernunft', 'emanzipation', 'autonomie',
-  'religionssoziologie', 'kirchenaustritt', 'konfessionslos',
-];
 
 type RegimeBucket = 'rq1' | 'rq2' | 'rq3' | 'custom';
 

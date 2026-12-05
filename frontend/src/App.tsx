@@ -38,8 +38,13 @@ import {
   Maximize2,
 } from 'lucide-react';
 import { useLDA, type LDAMode, type ProvenanceTier, type CorpusScope, type FieldBalance } from './hooks/useLDA';
-import { TrendsGraph, COMPREHENSIVE_FALLBACK_PUBLISHERS } from './components/TrendsGraph';
-import { TopicModelViz, getArchetypeTheme, getTopicDisplayLabel, type Topic, type RepresentativeDoc, type Keyword } from './components/TopicModelViz';
+import { TrendsGraph } from './components/TrendsGraph';
+import { TopicModelViz, type Topic, type RepresentativeDoc, type Keyword } from './components/TopicModelViz';
+import {
+  COMPREHENSIVE_FALLBACK_PUBLISHERS,
+  getArchetypeTheme,
+  getTopicDisplayLabel,
+} from './constants/observatoryConstants';
 import { PipelineExplainer } from './components/PipelineExplainer';
 import { ConceptualDriftExplorer } from './components/ConceptualDriftExplorer';
 import { InterTopicDistanceMap } from './components/InterTopicDistanceMap';
@@ -175,7 +180,16 @@ function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const typedTopics: Topic[] = topics as Topic[];
-  const safeTopicIndex = selectedTopicIndex < typedTopics.length ? selectedTopicIndex : 0;
+  const baseSafeTopicIndex = selectedTopicIndex < typedTopics.length ? selectedTopicIndex : 0;
+  const safeTopicIndex = (() => {
+    if (!ideologicalFilter || typedTopics.length === 0) return baseSafeTopicIndex;
+    const currentThemeId = getArchetypeTheme(typedTopics[baseSafeTopicIndex]?.archetype?.label).id;
+    if (currentThemeId === ideologicalFilter) return baseSafeTopicIndex;
+    const firstMatchIdx = typedTopics.findIndex(
+      (t) => getArchetypeTheme(t.archetype?.label).id === ideologicalFilter
+    );
+    return firstMatchIdx !== -1 ? firstMatchIdx : baseSafeTopicIndex;
+  })();
   const activeTopic: Topic | undefined = typedTopics[safeTopicIndex];
   const activeTopicTheme = getArchetypeTheme(activeTopic?.archetype?.label);
 
@@ -210,20 +224,6 @@ function App() {
       }
     }
   };
-
-  // Keep selectedTopicIndex aligned with ideologicalFilter when topics or filter change
-  useEffect(() => {
-    if (!ideologicalFilter || typedTopics.length === 0) return;
-    const currentThemeId = getArchetypeTheme(typedTopics[safeTopicIndex]?.archetype?.label).id;
-    if (currentThemeId !== ideologicalFilter) {
-      const firstMatchIdx = typedTopics.findIndex(
-        (t) => getArchetypeTheme(t.archetype?.label).id === ideologicalFilter
-      );
-      if (firstMatchIdx !== -1) {
-        setSelectedTopicIndex(firstMatchIdx);
-      }
-    }
-  }, [ideologicalFilter, typedTopics]);
 
   const handleSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const nextK = parseInt(e.target.value, 10);
@@ -1747,7 +1747,7 @@ function App() {
                     ]
                       .filter(Boolean)
                       .join(' · ')}) of ${(summary?.total_records || 10612079).toLocaleString()}`
-                  : `${(summary?.master_manifest?.total_unique_works_1970_2025 || summary?.unique_books || 10042681).toLocaleString()} Works · ${(summary?.master_manifest?.total_complete_fulltext_books || 3957590).toLocaleString()} Full Works · ${((summary?.total_words || 894184957) / 1_000_000).toFixed(2)}M Words`}
+                  : `${(summary?.master_manifest?.total_unique_works_1970_2025 || summary?.unique_books || 10008751).toLocaleString()} Works · ${(summary?.master_manifest?.total_complete_fulltext_books || 27354).toLocaleString()} Full Works · ${((summary?.total_words || 894184957) / 1_000_000).toFixed(2)}M Words`}
               </p>
             </div>
 
@@ -1839,7 +1839,7 @@ function App() {
                         Complete DNB OpenData + DNBLab Commercial (§ 60d UrhG DTF) + DeLiKo-2025@DNB Corpus (1970–2025)
                       </span>
                       <span className="font-serif text-sm sm:text-base font-bold text-parchment-50">
-                        {(summary?.master_manifest?.total_unique_works_1970_2025 || summary?.unique_books || 10042681).toLocaleString()} Unique Works ·{' '}
+                        {(summary?.master_manifest?.total_unique_works_1970_2025 || summary?.unique_books || 10008751).toLocaleString()} Unique Works ·{' '}
                         {(summary?.total_records || 10612079).toLocaleString()} Analytical Passages ·{' '}
                         {((summary?.total_words || 894184957) / 1_000_000).toFixed(2)}M German Words ·{' '}
                         102 DNB Sachgruppen · {(summary?.all_publishers_count || 713838).toLocaleString()} Imprints · 127 Zstd-19 Parquet Shards (1,668.1 MB)
