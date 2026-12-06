@@ -6,6 +6,8 @@ morphological stem prefixes, and Imprint attribution behind a single authoritati
 """
 from __future__ import annotations
 
+import re
+
 import config
 
 REGIME_TRADITIONAL = "Traditional / Ecclesiastical"
@@ -36,14 +38,14 @@ ARCHETYPE_STEM_PREFIXES: dict[str, tuple[str, ...]] = {
         "seelsorg", "gemeinde", "dogmat", "liturg", "sakrament", "theolog", "pfarr",
         "bischof", "ökumen", "frömmig", "predig", "heilig", "bibel", "biblisch",
         "glauben", "glaube", "schöpfung", "aufersteh", "gnade", "erlösung", "diakon",
-        "konfession", "katechism", "synod", "spiritual", "geistlich", "kloster", "mönch",
+        "konfession", "katechism", "synod", "geistlich", "kloster", "mönch",
     ),
     REGIME_NEOLIBERAL: (
         "achtsam", "selbst", "resilien", "bewusst", "glück", "erfolg", "heilung",
         "achtsamkeit", "wohlbefind", "lebenshilf", "potenzial", "stress", "meditat",
         "gelassen", "motivation", "coaching", "therapie", "psycholog", "inner",
         "achtsamkeits", "selbstfürsorg", "selbstoptimier", "persönlichkeit", "ganzheit",
-        "transformation", "harmonie", "achtsame", "körper", "seele", "lebenskunst",
+        "transformation", "harmonie", "achtsame", "körper", "seele", "lebenskunst", "spiritual",
     ),
     REGIME_CRITICAL: (
         "säkular", "kritik", "kritisch", "gesellschaft", "diskurs", "macht", "ideolog",
@@ -67,7 +69,7 @@ PUBLISHER_REGIME_MAP: dict[str, set[str]] = {
         "Kösel", "Gräfe und Unzer (GU)", "Kamphausen", "Kreuz",
         "Scorpio", "Arkana", "Goldmann", "Knaur", "Integral", "Beltz", "Klett-Cotta",
         "Ernst Reinhardt", "Hogrefe", "Junfermann",
-        "ownd", "Irisiana", "Kailash", "Lotos", "Schirner", "Windpferd", "Aquamarin", "Theseus",
+        "O.W. Barth", "Irisiana", "Kailash", "Lotos", "Schirner", "Windpferd", "Aquamarin", "Theseus",
     },
     REGIME_CRITICAL: {
         "Suhrkamp", "C.H. Beck", "Rowohlt", "S. Fischer", "Campus", "transcript", "Alibri",
@@ -77,32 +79,11 @@ PUBLISHER_REGIME_MAP: dict[str, set[str]] = {
     },
 }
 
-PUBLISHER_IMPRINT_LEXICONS: dict[str, tuple[str, list[tuple[str, float]]]] = {
-    "herder": (REGIME_TRADITIONAL, [("theologie", 0.036), ("kirche", 0.032), ("liturgie", 0.028), ("sakrament", 0.024), ("seelsorge", 0.021), ("konzil", 0.019)]),
-    "benno": (REGIME_TRADITIONAL, [("frömmigkeit", 0.035), ("gebet", 0.031), ("sakrament", 0.027), ("gottesdienst", 0.024), ("heilige", 0.020), ("seelsorge", 0.018)]),
-    "patmos": (REGIME_TRADITIONAL, [("religionspädagogik", 0.034), ("bibel", 0.030), ("ökumene", 0.026), ("dialog", 0.023), ("spiritualität", 0.020), ("glaube", 0.018)]),
-    "kohlhammer": (REGIME_TRADITIONAL, [("exegese", 0.035), ("dogmatik", 0.031), ("kirchenrecht", 0.027), ("theologie", 0.024), ("systematik", 0.021), ("diakonie", 0.018)]),
-    "vandenhoeck": (REGIME_TRADITIONAL, [("evangelisch", 0.035), ("praktische_theologie", 0.031), ("predigt", 0.027), ("gemeinde", 0.024), ("homiletik", 0.020), ("konfession", 0.018)]),
-    "mohr": (REGIME_TRADITIONAL, [("dogmengeschichte", 0.036), ("hermeneutik", 0.032), ("rechtsphilosophie", 0.028), ("altes_testament", 0.024), ("exegese", 0.021), ("religionswissenschaft", 0.019)]),
-    "gütersloher": (REGIME_TRADITIONAL, [("kirchenmitgliedschaft", 0.035), ("religionsunterricht", 0.031), ("gemeinde", 0.027), ("evangelisch", 0.024), ("lebenswelt", 0.020), ("seelsorge", 0.018)]),
-    "brockhaus": (REGIME_TRADITIONAL, [("bibel", 0.036), ("nachfolge", 0.032), ("evangelium", 0.028), ("gebet", 0.024), ("glaube", 0.021), ("gemeindeaufbau", 0.018)]),
-    "kösel": (REGIME_NEOLIBERAL, [("achtsamkeit", 0.038), ("resilienz", 0.033), ("selbstfürsorge", 0.029), ("lebenshilfe", 0.025), ("heilung", 0.022), ("inneres_kind", 0.019)]),
-    "gu": (REGIME_NEOLIBERAL, [("selbstoptimierung", 0.039), ("wohlbefinden", 0.034), ("stressbewältigung", 0.030), ("glück", 0.026), ("balance", 0.022), ("potenzial", 0.019)]),
-    "gräfe": (REGIME_NEOLIBERAL, [("selbstoptimierung", 0.039), ("wohlbefinden", 0.034), ("stressbewältigung", 0.030), ("glück", 0.026), ("balance", 0.022), ("potenzial", 0.019)]),
-    "kamphausen": (REGIME_NEOLIBERAL, [("meditation", 0.038), ("bewusstsein", 0.033), ("gegenwart", 0.029), ("spiritualität", 0.025), ("stille", 0.022), ("erwachen", 0.019)]),
-    "kreuz": (REGIME_NEOLIBERAL, [("lebenskunst", 0.035), ("trauerbegleitung", 0.031), ("resilienz", 0.027), ("biografiearbeit", 0.024), ("sinnkrise", 0.021), ("gelassenheit", 0.018)]),
-    "suhrkamp": (REGIME_CRITICAL, [("säkularisierung", 0.039), ("kritische_theorie", 0.034), ("öffentlichkeit", 0.030), ("moderne", 0.026), ("diskurs", 0.023), ("emanzipation", 0.020)]),
-    "beck": (REGIME_CRITICAL, [("kulturgeschichte", 0.036), ("aufklärung", 0.032), ("staatskirchenrecht", 0.028), ("säkularismus", 0.024), ("demokratie", 0.021), ("pluralismus", 0.019)]),
-    "rowohlt": (REGIME_CRITICAL, [("religionskritik", 0.036), ("gesellschaftskritik", 0.031), ("ideologie", 0.027), ("autonomie", 0.024), ("moderne", 0.021), ("aufklärung", 0.018)]),
-    "fischer": (REGIME_CRITICAL, [("psychoanalyse", 0.035), ("kulturkritik", 0.031), ("gedächtnis", 0.027), ("genealogie", 0.024), ("herrschaft", 0.021), ("subjektivität", 0.018)]),
-    "alibri": (REGIME_CRITICAL, [("atheismus", 0.039), ("humanismus", 0.034), ("kirchenkritik", 0.030), ("laizismus", 0.026), ("vernunft", 0.023), ("aufklärung", 0.020)]),
-}
-
 
 def normalize_regime_label(raw_label: str | None) -> str:
-    """Normalizes any legacy or abbreviated regime string to one of the 3 canonical Ideological Regimes."""
+    """Normalizes any legacy or abbreviated regime string to one of the 3 canonical Ideological Regimes (or Hybrid)."""
     if not raw_label:
-        return REGIME_TRADITIONAL
+        return "Hybrid / Discursive Mediation"
     cleaned = str(raw_label).strip()
     if cleaned in LEGACY_REGIME_ALIASES:
         return LEGACY_REGIME_ALIASES[cleaned]
@@ -111,7 +92,9 @@ def normalize_regime_label(raw_label: str | None) -> str:
         return REGIME_TRADITIONAL
     if "neoliberal" in low or "self" in low or "optim" in low:
         return REGIME_NEOLIBERAL
-    return REGIME_CRITICAL
+    if "critical" in low or "secular" in low or "humanist" in low:
+        return REGIME_CRITICAL
+    return "Hybrid / Discursive Mediation"
 
 
 def infer_imprint_regime(publisher: str, tokens: list[str] | None = None) -> str:
@@ -215,12 +198,16 @@ CONFESSIONAL_PUBLISHERS_CORE: set[str] = {
 }
 
 EXCLUDED_POD_OR_NONBOOK_MARKERS: tuple[str, ...] = (
-    "grin", "books on demand", "bod", "epubli", "tredition", "sony music", "europa/",
+    "books on demand", "epubli", "tredition", "sony music", "europa/",
     "lulu", "createspace", "shaker", "diplomica", "akademikerverlag", "lap lambert",
     "südwestdeutscher verlag", "anchor academic", "dnb monograph (de)",
     "deutsche nationalbibliothek", "universitätsbibliothek", "universität", "hochschule",
     "medizinische", "klinik", "fakultät", "dissertation", "unknown", "nicht ermittelbar",
 )
+
+# Short markers matched strictly on word boundaries so legitimate imprints
+# (e.g. 'Bodensee', 'Bode Verlag', 'Grindel') are never falsely excluded.
+_EXCLUDED_SHORT_TOKEN_RE = re.compile(r"(?:^|[\s(/,\-])(?:bod|grin)(?:$|[\s)/,\-])", re.I)
 
 
 def classify_publisher_camp_clean(pub_str: str) -> str:
@@ -232,6 +219,8 @@ def classify_publisher_camp_clean(pub_str: str) -> str:
     """
     p = (pub_str or "").lower().strip()
     if not p:
+        return "Other / Unmapped / Non-Book"
+    if _EXCLUDED_SHORT_TOKEN_RE.search(p):
         return "Other / Unmapped / Non-Book"
     for excl in EXCLUDED_POD_OR_NONBOOK_MARKERS:
         if excl in p:

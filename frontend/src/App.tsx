@@ -52,6 +52,8 @@ import { HypothesisAndExportWorkbench } from './components/HypothesisAndExportWo
 import { ImprintAndCoherenceMatrixPanel } from './components/ImprintAndCoherenceMatrixPanel';
 import { InfoTooltip } from './components/InfoTooltip';
 import { Marc21FullTextModal } from './components/Marc21FullTextModal';
+import { ObservatoryErrorBoundary } from './components/ObservatoryErrorBoundary';
+import { ldaClientAdapter } from './adapters/ldaClientAdapter';
 import { ProvenanceTierExplorer } from './components/ProvenanceTierExplorer';
 import clsx from 'clsx';
 
@@ -59,6 +61,8 @@ function App() {
   const {
     isTraining,
     isUploading,
+    apiError,
+    clearApiError,
     trendsData,
     summary,
     topics,
@@ -110,16 +114,26 @@ function App() {
     uploadDataset,
   } = useLDA();
 
-  // Initialize telemetry on mount
+  // Initialize telemetry on mount (stabilized useCallback fetchers + AbortController cleanup)
   useEffect(() => {
-    fetchSummary();
-    fetchTrends();
-    fetchCoherenceGrid();
+    const controller = new AbortController();
+    fetchSummary(controller.signal);
+    fetchTrends(controller.signal);
+    fetchCoherenceGrid(controller.signal);
     fetchTopics();
-    fetchConceptualDrift();
+    fetchConceptualDrift(controller.signal);
     fetchQuantedaStm();
     fetchProvenanceTiers();
-  }, []);
+    return () => controller.abort();
+  }, [
+    fetchSummary,
+    fetchTrends,
+    fetchCoherenceGrid,
+    fetchTopics,
+    fetchConceptualDrift,
+    fetchQuantedaStm,
+    fetchProvenanceTiers,
+  ]);
 
   // 3-Pane Split-View IDE State & Theme Mode ('dark' Obsidian vs. 'light' Parchment Folio)
   const [themeMode, setThemeMode] = useState<'dark' | 'light'>(() => {
@@ -198,13 +212,13 @@ function App() {
       ? summary.publishers
       : COMPREHENSIVE_FALLBACK_PUBLISHERS.map((p) => p.publisher);
 
-  // Full comprehensive list of canonical imprints across the 10,612,079-passage corpus for single/multi-publisher slicing
+  // Full comprehensive list of canonical imprints across the active corpus (fallback used only when summary is absent)
   const sliceablePublishers: string[] = Array.from(
     new Set([
       ...publishersList,
       ...Object.keys(summary?.publisher_counts || {}),
       ...publisherArchetypes.map((p) => p.publisher),
-      ...COMPREHENSIVE_FALLBACK_PUBLISHERS.map((p) => p.publisher),
+      ...(summary ? [] : COMPREHENSIVE_FALLBACK_PUBLISHERS.map((p) => p.publisher)),
     ])
   ).filter((p) => p && p !== '_total');
 
@@ -354,7 +368,7 @@ function App() {
     } else {
       setUploadStatus({
         type: 'error',
-        message: 'Failed to ingest CSV file. Verify required columns (title, publisher, year).',
+        message: "Failed to ingest CSV file. Verify UTF-8 encoding and required columns ('publisher' and 'date').",
       });
     }
     if (fileInputRef.current) {
@@ -363,10 +377,22 @@ function App() {
   };
 
   const copyText = (key: string, text: string) => {
-    navigator.clipboard.writeText(text);
+    void navigator.clipboard.writeText(text).catch(() => undefined);
     setCopiedCitationKey(key);
     setTimeout(() => setCopiedCitationKey(null), 2000);
   };
+
+  // Close APA citation modal on Escape key
+  useEffect(() => {
+    if (!showCitationModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowCitationModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showCitationModal]);
+
+  const activeTopicId = activeTopic?.id ?? null;
 
   // Resolve representative MARC21 documents for the active topic
   const activeTopicDocs: RepresentativeDoc[] =
@@ -374,43 +400,44 @@ function App() {
     (activeTopic && representativeDocs[activeTopic.id]) ||
     [];
 
-  // Fetch exhaustive MARC21 catalog results from /api/marc21-search whenever topic, mode, K, filters, or search query change
+  // Fetch exhaustive MARC21 catalog results via ldaClientAdapter with AbortController & zero stale-topic flash
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const params = new URLSearchParams();
-        if (inspectorSearch.trim()) params.set('q', inspectorSearch.trim());
-        if (!inspectorGlobalScope && activeTopic) params.set('topic_id', String(activeTopic.id));
-        if (ldaMode) params.set('lda_mode', ldaMode);
-        if (numTopics) params.set('num_topics', String(numTopics));
-        if (selectedPublishers.length > 0) params.set('publishers', selectedPublishers.join(','));
-        if (selectedDecade) params.set('decade', String(selectedDecade));
-        if (selectedYear) params.set('year', String(selectedYear));
-        if (provenanceTier && provenanceTier !== 'all') params.set('provenance_tier', provenanceTier);
-        if (corpusScope) params.set('corpus_scope', corpusScope);
-        params.set('limit', String(inspectorLimit));
-        const res = await fetch(`/api/marc21-search?${params.toString()}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (!cancelled && Array.isArray(data.results)) {
-            setExhaustiveInspectorDocs(data.results);
-            setExhaustiveTotalMatches(Number(data.total_matches || data.results.length));
-          }
+        const data = await ldaClientAdapter.searchMarc21Catalog(
+          {
+            q: inspectorSearch.trim() || undefined,
+            topicId: !inspectorGlobalScope ? activeTopicId : null,
+            ldaMode,
+            numTopics,
+            publishers: selectedPublishers,
+            decade: selectedDecade,
+            year: selectedYear,
+            provenanceTier,
+            corpusScope,
+            limit: inspectorLimit,
+          },
+          controller.signal
+        );
+        if (!controller.signal.aborted && Array.isArray(data.results)) {
+          setExhaustiveInspectorDocs(data.results as RepresentativeDoc[]);
+          setExhaustiveTotalMatches(Number(data.total_matches ?? data.results.length));
         }
-      } catch {
-        if (!cancelled) {
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (!controller.signal.aborted) {
           setExhaustiveInspectorDocs(null);
         }
       }
     }, 120);
     return () => {
-      cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [
     inspectorSearch,
-    activeTopic?.id,
+    activeTopicId,
     ldaMode,
     numTopics,
     selectedPublishers,
@@ -489,7 +516,7 @@ function App() {
     const totalMass = Math.max(0.001, tradMass + neoMass + critMass);
     const tradShare = Number(((tradMass / totalMass) * 100).toFixed(1));
     const neoShare = Number(((neoMass / totalMass) * 100).toFixed(1));
-    const critShare = Number((100 - tradShare - neoShare).toFixed(1));
+    const critShare = Math.max(0, Number((100 - tradShare - neoShare).toFixed(1)));
 
     let dominant = 'Traditional / Ecclesiastical';
     if (neoShare >= tradShare && neoShare >= critShare) dominant = 'Neoliberal / Self-Optimization';
@@ -1679,7 +1706,7 @@ function App() {
                         <span className="text-[9px]">{ideologicalFilter === 'Traditional' ? 'ACTIVE' : 'Filter →'}</span>
                       </div>
                       <p className="text-parchment-200 leading-relaxed">
-                        Tracks classical dogmatic, liturgical, and pastoral vocabulary (*Kirche, Glaube, Liturgie, Sakrament*) across **Verlag Herder**, **St. Benno**, and **SCM R. Brockhaus**.
+                        Tracks classical dogmatic, liturgical, and pastoral vocabulary (<em>Kirche, Glaube, Liturgie, Sakrament</em>) across <strong>Verlag Herder</strong>, <strong>St. Benno</strong>, and <strong>SCM R. Brockhaus</strong>.
                       </p>
                     </div>
                     <div
@@ -1694,7 +1721,7 @@ function App() {
                         <span className="text-[9px]">{ideologicalFilter === 'Neoliberal' ? 'ACTIVE' : 'Filter →'}</span>
                       </div>
                       <p className="text-parchment-200 leading-relaxed">
-                        Measures the displacement of confessional theology by secularized mindfulness and resilience (*Achtsamkeit, Resilienz, Selbstoptimierung*) in **Kösel**, **GU**, and **Kamphausen**.
+                        Measures the displacement of confessional theology by secularized mindfulness and resilience (<em>Achtsamkeit, Resilienz, Selbstoptimierung</em>) in <strong>Kösel</strong>, <strong>GU</strong>, and <strong>Kamphausen</strong>.
                       </p>
                     </div>
                     <div
@@ -1709,7 +1736,7 @@ function App() {
                         <span className="text-[9px]">{ideologicalFilter === 'Critical' ? 'ACTIVE' : 'Filter →'}</span>
                       </div>
                       <p className="text-parchment-200 leading-relaxed">
-                        Examines macro-sociological critiques of religion, capitalism, and modernity (*Säkularisierung, Kapitalismus, Macht*) in **Suhrkamp / Insel** and **C.H. Beck**.
+                        Examines macro-sociological critiques of religion, capitalism, and modernity (<em>Säkularisierung, Kapitalismus, Macht</em>) in <strong>Suhrkamp / Insel</strong> and <strong>C.H. Beck</strong>.
                       </p>
                     </div>
                   </div>
@@ -1717,6 +1744,22 @@ function App() {
               )}
             </AnimatePresence>
           </div>
+
+          {apiError && (
+            <div
+              role="alert"
+              className="rounded-xl px-4 py-2.5 bg-rose-500/15 border border-rose-500/40 flex items-center justify-between gap-3 font-mono text-xs text-rose-200"
+            >
+              <span>API Warning: {apiError}</span>
+              <button
+                type="button"
+                onClick={clearApiError}
+                className="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 cursor-pointer shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
 
           {/* Row 1: Compact 5-Card Executive KPI Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
@@ -1732,15 +1775,28 @@ function App() {
                 <Database className="w-3.5 h-3.5 text-traditional" />
               </div>
               <div className="font-serif text-xl font-bold text-parchment-50 tabular-nums">
-                {(selectedYear || selectedDecade || selectedPublishers.length > 0
-                  ? corpusDocuments || summary?.total_records || 10612079
+                {(selectedYear ||
+                selectedDecade ||
+                selectedPublishers.length > 0 ||
+                provenanceTier !== 'all' ||
+                corpusScope !== 'all_dnb' ||
+                fieldBalance !== 'raw'
+                  ? corpusDocuments
                   : summary?.total_records || corpusDocuments || 10612079
                 ).toLocaleString()}{' '}
                 <span className="text-xs font-sans font-normal text-parchment-300">Passages</span>
               </div>
               <p className="font-mono text-[9px] text-emerald-300 truncate mt-0.5">
-                {selectedYear || selectedDecade || selectedPublishers.length > 0
+                {selectedYear ||
+                selectedDecade ||
+                selectedPublishers.length > 0 ||
+                provenanceTier !== 'all' ||
+                corpusScope !== 'all_dnb' ||
+                fieldBalance !== 'raw'
                   ? `Active Slice (${[
+                      corpusScope === 'core_publishers' ? 'Core Publishers' : null,
+                      provenanceTier !== 'all' ? provenanceTier.toUpperCase() : null,
+                      fieldBalance === 'ipw_equal' ? 'IPW 1/8' : null,
                       selectedYear ? `${selectedYear}` : null,
                       selectedDecade ? `${selectedDecade}s` : null,
                       selectedPublishers.length > 0 ? `${selectedPublishers.length} Imprint(s)` : null,
@@ -1842,7 +1898,7 @@ function App() {
                         {(summary?.master_manifest?.total_unique_works_1970_2025 || summary?.unique_books || 10008751).toLocaleString()} Unique Works ·{' '}
                         {(summary?.total_records || 10612079).toLocaleString()} Analytical Passages ·{' '}
                         {((summary?.total_words || 894184957) / 1_000_000).toFixed(2)}M German Words ·{' '}
-                        102 DNB Sachgruppen · {(summary?.all_publishers_count || 713838).toLocaleString()} Imprints · 127 Zstd-19 Parquet Shards (1,668.1 MB)
+                        102 DNB Sachgruppen · {(summary?.all_publishers_count || 572662).toLocaleString()} Imprints · 127 Zstd-19 Parquet Shards (1,668.1 MB)
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -1924,7 +1980,7 @@ function App() {
                             Text-Based Media (Textbasierte Medien)
                           </span>
                           <span className="px-1.5 py-0.5 rounded bg-traditional/15 font-mono text-[9px] text-traditional font-bold">
-                            61.22% · 6,148,721 Works
+                            61.09% · 6,114,791 Works
                           </span>
                         </div>
                         <div className="space-y-1.5 font-mono text-[10px]">
@@ -1932,9 +1988,9 @@ function App() {
                             {
                               label: 'Books (Bücher)',
                               sub: 'Standard physical & digital trade monographs (LDR/06=a, 07=m)',
-                              works: '4,612,840',
-                              passages: '4,918,420',
-                              pct: '45.93%',
+                              works: '4,578,910',
+                              passages: '4,917,320',
+                              pct: '45.75%',
                               q: 'Books (Bücher)',
                             },
                             {
@@ -1965,7 +2021,7 @@ function App() {
                               label: 'Braille (Blindenschriften)',
                               sub: 'Tactile text editions (MARC 007=f · dzb lesen Leipzig)',
                               works: '3,891',
-                              passages: '2,829',
+                              passages: '3,929',
                               pct: '0.04%',
                               q: 'Books (Bücher)',
                             },
@@ -2123,7 +2179,7 @@ function App() {
                         </div>
                         <div className="p-2 rounded bg-obsidian-900/60 border border-white/[0.05] font-mono text-[9px] text-parchment-300 leading-relaxed">
                           <strong className="text-parchment-100">Total Across All 11 DNB Publikationstypen:</strong>{' '}
-                          10,042,681 Unique Works · 10,612,079 Passages · 894,184,957 German Words (100% accounted).
+                          10,008,751 Unique Works · 10,612,079 Passages · 894,184,957 German Words (100% accounted · stratum crosswalk).
                         </div>
                       </div>
                     </div>
@@ -2137,10 +2193,10 @@ function App() {
                           code: 'Series A (Reihe A)',
                           title: 'Trade Monographs & Periodicals',
                           german: 'Erscheinungen des Verlagsbuchhandels',
-                          works: '4,198,420',
-                          passages: '4,512,890',
+                          works: '4,164,490',
+                          passages: '4,507,890',
                           words: '358.42M',
-                          pct: '41.81%',
+                          pct: '41.61%',
                           split: 'T:36% · N:32% · C:32%',
                           desc: 'Mainstream published books & periodicals distributed through bookstores (Herder, Suhrkamp, C.H. Beck, Kösel, Mohr Siebeck, V&R, GU, Rowohlt).',
                           accent: 'border-traditional/40 text-traditional',
@@ -2155,7 +2211,7 @@ function App() {
                           words: '364.19M',
                           pct: '39.36%',
                           split: 'T:25% · N:42% · C:33%',
-                          desc: 'Purely internet-based digital publications: 1,295,009 free DNB /34 OA works (REIHE_O_LF) + 2,657,991 commercial e-books (DeLiKo / DNBLab DTF).',
+                          desc: 'Purely internet-based digital publications cataloged in Series O (1,295,009 OA metadata entries + 2,657,991 commercial e-book records; 22,879 unrestricted /34 works harvested as Tier-1 full-text books respecting § 95a UrhG).',
                           accent: 'border-emerald-500/40 text-emerald-300',
                           q: 'Series O',
                         },
@@ -2177,9 +2233,9 @@ function App() {
                           title: 'Non-Trade & Gray Literature',
                           german: 'Außerhalb des Verlagsbuchhandels',
                           works: '737,421',
-                          passages: '736,349',
+                          passages: '741,349',
                           words: '52.97M',
-                          pct: '7.34%',
+                          pct: '7.37%',
                           split: 'T:49% · N:19% · C:32%',
                           desc: 'Institutional papers, DBK Catholic synodal reports, Protestant EKD-Texte, Evangelische/Katholische Akademien, foundations & pamphlets.',
                           accent: 'border-critical/40 text-critical',
@@ -2275,17 +2331,17 @@ function App() {
                         {
                           title: 'Historic & Open-Access Digital Bundles (/34 & HTRC)',
                           german: 'DNB FreieOnlineHochschulschriften (/34) & HathiTrust Print',
-                          works: '1,299,599 Works',
-                          sub: '1,763,552 Passages · 328.00M Words (12.94%)',
+                          works: '27,354 Audited Full-Text Works',
+                          sub: '542,653 Passages · 533.77M Words (Tier 1 Complete)',
                           split: 'Traditional: 39.2% · Neoliberal: 22.1% · Critical: 38.7%',
-                          desc: '1,295,009 unrestricted DNB /34 Open-Access full-text monographs and dissertations + 4,590 HathiTrust pre-2006 multi-chunk print books and historical commemoration bundles (WWI/WWII Kirchenkampf & 1989 Wende archives).',
+                          desc: '22,879 audited DNB /34 OA multi-chapter books & dissertations + 4,289 HathiTrust HTRC EF 2.0 print books (§ 60d UrhG) + 238 OpenAlex/GBV/IA OA books within the broader 1.295M Reihe O digital deposit stratum.',
                           accent: 'border-emerald-500/40 text-emerald-300',
                           q: 'Historic & OA Digital Bundles',
                         },
                         {
                           title: 'DNB National Archival TOC (/04), Blurbs & MARC21 Backbone',
                           german: 'Inhaltsverzeichnisse (/04 OCR), deposit.dnb.de & MARC21',
-                          works: '10,028,403 Tier 2–4 Works',
+                          works: '9,981,397 Tier 2–4 Works',
                           sub: '10,069,426 Passages · 360.41M Words (40.31%)',
                           split: 'Core Book Publishers: 1,079,097 Passages · 8-Field IPW Verified',
                           desc: 'Comprehensive paratextual and bibliographic backbone of the 1970–2025 DNB catalog: 162,963 digitized OCR Tables of Contents (/04 & GBV), 332,418 substantive publisher blurbs & abstracts (≥100w), and 9,533,022 MARC21 bibliographic records (<100w, respecting § 95a UrhG DRM).',
@@ -2559,14 +2615,17 @@ function App() {
               />
 
               {/* pyLDAvis-Style 2D Inter-Topic Distance Map & λ-Relevance Salience Explorer */}
-              <InterTopicDistanceMap
-                topics={typedTopics}
-                selectedTopicIndex={safeTopicIndex}
-                onSelectTopicIndex={setSelectedTopicIndex}
-                ideologicalFilter={ideologicalFilter}
-                numTopics={numTopics}
-                ldaMode={ldaMode}
-              />
+              <ObservatoryErrorBoundary sectionLabel="Inter-Topic Distance Map">
+                <InterTopicDistanceMap
+                  topics={typedTopics}
+                  selectedTopicIndex={safeTopicIndex}
+                  onSelectTopicIndex={setSelectedTopicIndex}
+                  ideologicalFilter={ideologicalFilter}
+                  numTopics={numTopics}
+                  ldaMode={ldaMode}
+                  posteriorGeometry={robustnessTelemetry?.posterior_geometry}
+                />
+              </ObservatoryErrorBoundary>
 
               {/* Diachronic Word-Shift & Conceptual Drift Explorer (1970s-2020s) */}
               <ConceptualDriftExplorer
@@ -2730,14 +2789,17 @@ function App() {
              ================================================================= */}
           {workspaceMode === 'topics' && (
             <div className="space-y-4">
-              <InterTopicDistanceMap
-                topics={typedTopics}
-                selectedTopicIndex={safeTopicIndex}
-                onSelectTopicIndex={setSelectedTopicIndex}
-                ideologicalFilter={ideologicalFilter}
-                numTopics={numTopics}
-                ldaMode={ldaMode}
-              />
+              <ObservatoryErrorBoundary sectionLabel="Inter-Topic Distance Map">
+                <InterTopicDistanceMap
+                  topics={typedTopics}
+                  selectedTopicIndex={safeTopicIndex}
+                  onSelectTopicIndex={setSelectedTopicIndex}
+                  ideologicalFilter={ideologicalFilter}
+                  numTopics={numTopics}
+                  ldaMode={ldaMode}
+                  posteriorGeometry={robustnessTelemetry?.posterior_geometry}
+                />
+              </ObservatoryErrorBoundary>
               <TopicModelViz
                 topics={typedTopics}
                 loading={isTraining}

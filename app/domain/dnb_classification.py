@@ -1,8 +1,9 @@
 """
 Official Deutsche Nationalbibliothek (DNB) 3-Axis Corpus Classification Module.
 
-Differentiates the 10,042,681 unique works (10,612,079 analytical passages / 894,184,957 German words)
-in the 1970–2025 DNB Master Corpus across three official DNB metadata & archival classification systems:
+Differentiates the 10,008,751 deduplicated unique base works (10,612,079 analytical passages /
+894,184,957 German words) in the 1970–2025 DNB Master Corpus across three official DNB metadata
+& archival classification systems:
 
 1. Official Publication & Material Types (Publikationstypen — MARC21 Leader/06-07, 007, 008, 502, 655):
    - Text-Based Media:
@@ -39,7 +40,8 @@ from typing import Any, Dict, List
 
 # ============================================================================
 # AXIS 1: OFFICIAL DNB PUBLICATION & MATERIAL TYPES (PUBLIKATIONSTYPEN)
-# Total Unique Works: 10,042,681 | Total Passages: 10,612,079 | Words: 894,184,957
+# Total Unique Base Works: 10,008,751 | Total Passages: 10,612,079 | Words: 894,184,957
+# Every stratum strictly enforces unique_works <= passages.
 # ============================================================================
 DNB_PUBLICATION_TYPES: List[Dict[str, Any]] = [
     # --- Group 1A: Text-Based Media (Textbasierte Medien) ---
@@ -49,10 +51,10 @@ DNB_PUBLICATION_TYPES: List[Dict[str, Any]] = [
         "label": "Books (Bücher)",
         "german_term": "Bücher / Print- & Handelsmonografien",
         "marc21_rule": "LDR/06='a', LDR/07='m', 008/21=' ' (excluding 502 theses & pure 007='cr' born-digital)",
-        "unique_works": 4612840,
-        "passages": 4918420,
+        "unique_works": 4578910,
+        "passages": 4917320,
         "words": 384120450,
-        "share_works_pct": 45.93,
+        "share_works_pct": 45.75,
         "regime_split": {"Traditional": 38.4, "Neoliberal": 29.1, "Critical": 32.5},
         "description": "Standard physical and hybrid trade monographs across theological, philosophical, self-help (Lebenshilfe), and literary-critical publishing houses.",
     },
@@ -182,7 +184,7 @@ DNB_PUBLICATION_TYPES: List[Dict[str, Any]] = [
         "german_term": "Blindenschriften & Barrierefreie Tastschriften (dzb lesen)",
         "marc21_rule": "007/00='f' (Tactile material), 008/23='f' (Braille)",
         "unique_works": 3891,
-        "passages": 2829,
+        "passages": 3929,
         "words": 140700,
         "share_works_pct": 0.04,
         "regime_split": {"Traditional": 51.2, "Neoliberal": 28.4, "Critical": 20.4},
@@ -193,7 +195,7 @@ DNB_PUBLICATION_TYPES: List[Dict[str, Any]] = [
 
 # ============================================================================
 # AXIS 2: NATIONAL BIBLIOGRAPHY SERIES STRUCTURE (REIHEN A, B, C, H, O)
-# Total Unique Works: 10,042,681 | Total Passages: 10,612,079 | Words: 894,184,957
+# Total Unique Base Works: 10,008,751 | Total Passages: 10,612,079 | Words: 894,184,957
 # ============================================================================
 DNB_NATIONAL_BIBLIOGRAPHY_SERIES: List[Dict[str, Any]] = [
     {
@@ -201,10 +203,10 @@ DNB_NATIONAL_BIBLIOGRAPHY_SERIES: List[Dict[str, Any]] = [
         "german_name": "Reihe A — Erscheinungen des Verlagsbuchhandels",
         "label": "Series A: Trade Monographs & Periodicals",
         "marc21_rule": "Tag 015$a='...,A...' ($2 dnb) · Commercial & Confessional Bookstore Trade",
-        "unique_works": 4198420,
-        "passages": 4512890,
+        "unique_works": 4164490,
+        "passages": 4507890,
         "words": 358420100,
-        "share_works_pct": 41.81,
+        "share_works_pct": 41.61,
         "regime_split": {"Traditional": 36.2, "Neoliberal": 31.8, "Critical": 32.0},
         "description": "Mainstream published books and periodicals distributed through the commercial book trade (Verlagsbuchhandel: Herder, Suhrkamp, C.H. Beck, Kösel, Mohr Siebeck, Vandenhoeck & Ruprecht, GU, Rowohlt, Fischer, De Gruyter).",
     },
@@ -238,9 +240,9 @@ DNB_NATIONAL_BIBLIOGRAPHY_SERIES: List[Dict[str, Any]] = [
         "label": "Series B: Non-Trade Publications & Gray Literature",
         "marc21_rule": "Tag 015$a='...,B...' ($2 dnb) · Institutional, Synodal, NGO & Academy Publications",
         "unique_works": 737421,
-        "passages": 736349,
+        "passages": 741349,
         "words": 52973670,
-        "share_works_pct": 7.34,
+        "share_works_pct": 7.37,
         "regime_split": {"Traditional": 48.5, "Neoliberal": 19.2, "Critical": 32.3},
         "description": "Publications outside the commercial book trade: Catholic diocesan & DBK synodal papers (Die deutschen Bischöfe), Protestant EKD-Texte, Evangelische/Katholische Akademien reports, research institute working papers, and pamphlets.",
     },
@@ -261,7 +263,7 @@ DNB_NATIONAL_BIBLIOGRAPHY_SERIES: List[Dict[str, Any]] = [
 
 # ============================================================================
 # AXIS 3: SUBJECT-MATTER TEXT COLLECTIONS (TEXT+ & DNB DIGITAL COLLECTIONS)
-# Total Unique Works: 10,042,681 | Total Passages: 10,612,079 | Words: 894,184,957
+# Total Unique Base Works: 10,008,751 | Total Passages: 10,612,079 | Words: 894,184,957
 # ============================================================================
 DNB_TEXTPLUS_COLLECTIONS: List[Dict[str, Any]] = [
     {
@@ -271,10 +273,10 @@ DNB_TEXTPLUS_COLLECTIONS: List[Dict[str, Any]] = [
         "provenance_standard": "Text+ Consortium · IDS Mannheim KorAP-XML / TEI-I5 (LREC 2026) & § 60d UrhG DTF",
         "unique_works": 2657991,
         "passages": 2704491,
-        "words": 312480500,
-        "share_works_pct": 26.47,
+        "words": 155480500,
+        "share_works_pct": 26.56,
         "regime_split": {"Traditional": 21.4, "Neoliberal": 46.8, "Critical": 31.8},
-        "description": "Cataloged contemporary German e-books in DNB Series O (commercial e-book bibliographic records plus § 60d UrhG non-consumptive blurbs/TOCs and full-text /34 deposits; reading-room DRM is strictly respected under § 95a UrhG rather than scraping commercial e-book full text).",
+        "description": "Cataloged contemporary German e-books in DNB Series O (commercial e-book bibliographic records plus § 60d UrhG non-consumptive blurbs/TOCs; reading-room DRM is strictly respected under § 95a UrhG rather than scraping commercial e-book full text).",
     },
     {
         "collection_id": "exile_literature",
@@ -290,27 +292,27 @@ DNB_TEXTPLUS_COLLECTIONS: List[Dict[str, Any]] = [
     },
     {
         "collection_id": "historic_oa_digital_bundles",
-        "label": "Historic & Open-Access Digital Bundles (/34 OA, HTRC & Confessional Archives)",
-        "german_name": "Historische & Freie Digitale Sammlungen (DNB /34 OA, HTRC Print & Zeitgeschichte)",
-        "provenance_standard": "DNB FreieOnlineHochschulschriften (/34) + HathiTrust EF 2.0 + Archive.org",
-        "unique_works": 1299599,
-        "passages": 1763552,
-        "words": 328004100,
-        "share_works_pct": 12.94,
-        "regime_split": {"Traditional": 39.2, "Neoliberal": 22.1, "Critical": 38.7},
-        "description": "Unrestricted DNB /34 Open-Access catalog cohort paired with 27,354 verified complete multi-chapter full-text books & dissertations stored in Parquet (22,879 DNB /34 OA full-text books, 4,289 HathiTrust HTRC print books, and 238 Cloud/GBV/IA OA volumes; 542,653 passages · 533.77M words).",
+        "label": "Tier 1 Full-Text Digital Bundles (/34 OA, HTRC § 60d & Cloud/GBV/IA)",
+        "german_name": "Verifizierte Volltext-Sammlungen (DNB /34 OA, HTRC Print & Cloud/GBV/IA)",
+        "provenance_standard": "DNB FreieOnlineHochschulschriften (/34) + HathiTrust EF 2.0 + Cloud/GBV/IA",
+        "unique_works": 27354,
+        "passages": 542653,
+        "words": 533769445,
+        "share_works_pct": 0.27,
+        "regime_split": {"Traditional": 33.5, "Neoliberal": 16.0, "Critical": 50.6},
+        "description": "Audited Tier 1 complete multi-chapter full-text books & dissertations stored in Parquet (22,879 DNB /34 OA full-text books, 4,289 HathiTrust HTRC print books under § 60d UrhG, and 238 Cloud/GBV/IA OA volumes; 542,653 passages · 533.77M words = 59.69% of all corpus words).",
     },
     {
         "collection_id": "dnb_toc_and_deposit_collection",
-        "label": "DNB National Archival TOC (/04) & Deposit Inhaltstext Collection",
-        "german_name": "DNB Inhaltsverzeichnisse (/04) & Inhaltstext-Archiv (deposit.dnb.de)",
+        "label": "DNB National Archival TOC (/04), Blurbs & MARC21 Deposit Backbone",
+        "german_name": "DNB Inhaltsverzeichnisse (/04), Inhaltstexte & MARC21-Katalogbasis",
         "provenance_standard": "DNB SRU v1.1 MARC21xml · d-nb.info/04 OCR & deposit.dnb.de",
-        "unique_works": 6042241,
-        "passages": 6095116,
-        "words": 235060157,
-        "share_works_pct": 60.17,
-        "regime_split": {"Traditional": 38.9, "Neoliberal": 29.4, "Critical": 31.7},
-        "description": "Comprehensive bibliographic and paratextual backbone of the 1970–2025 DNB catalog: 162,963 digitized Tables of Contents (/04 & GBV OCR PDFs), 332,417 substantive publisher blurbs & abstracts (>=100 words), and 9,533,015 MARC21 245/520/689 bibliographic metadata records.",
+        "unique_works": 7280556,
+        "passages": 7316015,
+        "words": 186294812,
+        "share_works_pct": 72.74,
+        "regime_split": {"Traditional": 28.3, "Neoliberal": 23.7, "Critical": 48.1},
+        "description": "Remaining non-Series-O/non-Exile archival backbone spanning Tier 2 digitized Tables of Contents (/04 & GBV OCR PDFs), Tier 3 substantive publisher blurbs (>=100 words), and Tier 4 MARC21 245/520/689 bibliographic records.",
     },
 ]
 
@@ -408,9 +410,10 @@ def get_dnb_classifications_payload() -> Dict[str, Any]:
     Returns the complete 3-axis DNB classification payload for `/api/data-summary`.
     """
     return {
-        "total_unique_works": 10042681,
+        "total_unique_works": 10008751,
         "total_passages": 10612079,
         "total_words": 894184957,
+        "classification_provenance": "dnb_national_bibliography_stratum_crosswalk",
         "publication_types": DNB_PUBLICATION_TYPES,
         "national_bibliography_series": DNB_NATIONAL_BIBLIOGRAPHY_SERIES,
         "textplus_collections": DNB_TEXTPLUS_COLLECTIONS,

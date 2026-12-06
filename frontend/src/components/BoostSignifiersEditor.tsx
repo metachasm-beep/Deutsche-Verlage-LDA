@@ -66,8 +66,7 @@ export const BoostSignifiersEditor: React.FC<BoostSignifiersEditorProps> = ({
   const [searchFilter, setSearchFilter] = useState('');
   const [activeBucket, setActiveBucket] = useState<'all' | RegimeBucket>('all');
 
-  const resolvedWords =
-    boostWords && boostWords.length > 0 ? boostWords : DEFAULT_BALANCED_BOOST_WORDS;
+  const resolvedWords = boostWords !== undefined ? boostWords : DEFAULT_BALANCED_BOOST_WORDS;
 
   const bucketCounts = useMemo(() => {
     const counts = { rq1: 0, rq2: 0, rq3: 0, custom: 0 };

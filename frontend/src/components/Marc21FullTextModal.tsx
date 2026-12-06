@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import type { RepresentativeDoc } from './TopicModelViz';
+import { ldaClientAdapter } from '../adapters/ldaClientAdapter';
 import { InfoTooltip } from './InfoTooltip';
 
 export interface FullTextChunk {
@@ -95,7 +96,12 @@ export const Marc21FullTextModal: React.FC<Marc21FullTextModalProps> = ({
   const [fontSize, setFontSize] = useState<'sm' | 'base' | 'lg'>('base');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const fetchDocument = async (targetDoc: RepresentativeDoc, maxChunks: number, isMore = false) => {
+  const fetchDocument = async (
+    targetDoc: RepresentativeDoc,
+    maxChunks: number,
+    isMore = false,
+    signal?: AbortSignal
+  ) => {
     if (isMore) setLoadingMore(true);
     else {
       setLoading(true);
@@ -104,18 +110,20 @@ export const Marc21FullTextModal: React.FC<Marc21FullTextModalProps> = ({
     }
 
     try {
-      const params = new URLSearchParams();
-      params.set('title', targetDoc.title || '');
-      if (targetDoc.publisher) params.set('publisher', targetDoc.publisher);
-      if (targetDoc.author) params.set('author', targetDoc.author);
-      if (targetDoc.year || targetDoc.date) params.set('year', String(targetDoc.year || targetDoc.date));
-      params.set('max_chunks', String(maxChunks));
-
-      const res = await fetch(`/api/marc21-document?${params.toString()}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data: Marc21FullDocumentPayload = await res.json();
-      setPayload(data);
+      const raw = await ldaClientAdapter.fetchMarc21Document(
+        {
+          title: targetDoc.title || '',
+          publisher: targetDoc.publisher,
+          author: targetDoc.author,
+          year: targetDoc.year || targetDoc.date,
+          maxChunks,
+        },
+        signal
+      );
+      if (signal?.aborted) return;
+      setPayload(raw as unknown as Marc21FullDocumentPayload);
     } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       // Graceful fallback using whatever is already in the card
       const errMessage = err instanceof Error ? err.message : 'Fallback mode active';
       const fallbackYear = String(targetDoc.year || targetDoc.date || 'o. J.');
@@ -161,7 +169,9 @@ export const Marc21FullTextModal: React.FC<Marc21FullTextModalProps> = ({
       setPayload(null);
       return;
     }
-    fetchDocument(doc, 20, false);
+    const controller = new AbortController();
+    fetchDocument(doc, 20, false, controller.signal);
+    return () => controller.abort();
   }, [doc]);
 
   useEffect(() => {
@@ -202,7 +212,7 @@ export const Marc21FullTextModal: React.FC<Marc21FullTextModalProps> = ({
       .slice(0, 12);
     if (!clean.length) return null;
     try {
-      return new RegExp(`\\b(${clean.map(escapeRegExp).join('|')}[a-zäöüß]*)\\b`, 'gi');
+      return new RegExp(`(?<![\\p{L}\\p{N}])((?:${clean.map(escapeRegExp).join('|')})[\\p{L}]*)(?![\\p{L}\\p{N}])`, 'giu');
     } catch {
       return null;
     }

@@ -79,7 +79,7 @@ const PIPELINE_STAGES = [
     summary:
       'Ingests and models 100% of the official DNB OpenData MARC21-XML Bulk Dump (Packages 1–5, 40.10M total records scanned · 10,008,751 unique German works · 10,612,079 passages) across all 4 Complete-Works Pathways & Cython CountVectorizer + Sparse Online Variational Bayes Posterior Fusion.',
     details: [
-      'Combines MARC21 Tag 245$a/$b (Title/Subtitle), Tag 264$b/$c (Imprint/Year across 713,838 raw imprint strings / 109 canonical publishers), Tag 520$a (Abstract), Tags 650/689$a (GND Subject Headings), and Tag 856$u (/04/text TOCs, /34 OA & Reihe O EPUBs/PDFs, services.dnb.de/deposit.dnb.de Inhaltstexte) across all 102 DNB Sachgruppen.',
+      'Combines MARC21 Tag 245$a/$b (Title/Subtitle), Tag 264$b/$c (Imprint/Year across 572,662 normalized imprint strings / 109 canonical publishers), Tag 520$a (Abstract), Tags 650/689$a (GND Subject Headings), and Tag 856$u (/04/text TOCs, /34 OA & Reihe O EPUBs/PDFs, services.dnb.de/deposit.dnb.de Inhaltstexte) across all 102 DNB Sachgruppen.',
       'Verified across 127 Parquet shards (10,008,751 deduplicated base titles · 10,612,079 passages · 894.18M words): Tier 1 holds 27,354 complete multi-chapter full-text books & dissertations (542,653 passages · 533.77M words = 59.7% of all words: 22,879 DNB /34 OA books, 4,289 HTRC § 60d print books, 238 Cloud/GBV/IA OA books); Tier 2 holds 162,963 digitized /04 & GBV Tables of Contents (165,695 docs · 66.36M words); Tier 3 holds 332,417 substantive publisher blurbs & abstracts (>=100w · 62.87M words); and Tier 4 provides the 9,533,015-work DNB MARC21 bibliographic backbone (<100w · 231.19M words, strictly respecting § 95a UrhG DRM on commercial Reihe O e-books).',
       'Stored in 127 Zstd-19 Apache Parquet shards (data/parquet/ · 1,668.09 MB compressed) with 100% of all 10,612,079 passages fused into the Online Variational Bayes posterior (models/dnb_federated_online_lda.model).',
     ],
@@ -160,11 +160,11 @@ const PIPELINE_STAGES = [
     accent: 'text-neoliberal',
     borderAccent: 'border-neoliberal/40',
     bgAccent: 'bg-neoliberal/10',
-    formula: 'U_Mass = -2.4760 & C_v (Röder et al., 2015) · 3-Way Ideological Projection',
+    formula: 'U_Mass = -3.1992 (Unsupervised) / -2.8888 (Seeded) & C_v (Röder et al., 2015) · 3-Way Ideological Projection',
     summary:
       'Validates semantic interpretability via intrinsic and extrinsic coherence metrics, deduplicates chunked books by base title, and projects topics onto the three-way sociological framework.',
     details: [
-      'Computes intrinsic document co-occurrence (U_Mass = -2.4760 on Unsupervised, -1.7897 on Supervised sLDA) alongside sliding-window NPMI coherence (C_v across K ∈ [4, 30]).',
+      'Computes intrinsic document co-occurrence (U_Mass = -3.1992 on Unsupervised, -2.8888 on Seeded, -3.1599 on Supervised sLDA) alongside sliding-window NPMI coherence (C_v across K ∈ [4, 30]).',
       'Deduplicates multi-chunk full-text books via regex base_title = re.sub(r"\\[.*?\\]", "", raw_title) so each topic surfaces distinct representative monographs with formatted APA 7th citations.',
       'Cross-tabulates posterior document-topic probabilities (θ_d) by Publisher Imprint and Decade Cohort (1970s–2020s) and classifies each topic into Traditional/Ecclesiastical, Neoliberal/Self-Optimization, or Critical/Secular-Humanist.',
     ],
@@ -177,6 +177,12 @@ const LAYER_LABELS: Record<string, { label: string; tier: string; desc: string; 
     tier: 'Tier 1B/2A · § 60d UrhG Commercial',
     desc: 'In-copyright commercial monographs & e-books (Suhrkamp, Herder, C.H. Beck, Kösel, GU, V&R, Mohr Siebeck, Kohlhammer, etc.) hydrated via DNBLab Reihe O /34, dual /blurb/ + /04/text OCR, and § 60d UrhG Derived Text Format token bags',
     color: '#B87A88',
+  },
+  dnb_oa_fulltext_pdf_epub: {
+    label: 'DNB /34 Open-Access Full-Text PDF & EPUB Monographs',
+    tier: 'Tier 1A · Complete Full Book',
+    desc: 'Unrestricted open-access German monographs & dissertations harvested as full multi-chapter PDF/EPUB passages from DNB /34',
+    color: '#34D399',
   },
   hathitrust_ef_fullbook_print: {
     label: 'HathiTrust HTRC Printed Full-Text Books (Multi-ISBN Matched)',
@@ -280,6 +286,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
   const [activeStage, setActiveStage] = useState<number>(6);
   const [vocabLookupQuery, setVocabLookupQuery] = useState<string>('');
   const [lemmaInspectorData, setLemmaInspectorData] = useState<LemmaInspectorResponse | null>(null);
+  const [lemmaInspectorError, setLemmaInspectorError] = useState<string | null>(null);
   const resolvedSeeds =
     seedLexicons && Object.keys(seedLexicons).length > 0 ? seedLexicons : DEFAULT_SEED_LEXICONS;
   const resolvedBoostWords =
@@ -293,24 +300,28 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
     setPrevTrimmedQuery(trimmedVocabQuery);
     if (!trimmedVocabQuery) {
       setLemmaInspectorData(null);
+      setLemmaInspectorError(null);
     }
   }
 
   useEffect(() => {
     if (!trimmedVocabQuery) return;
-    let cancelled = false;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const data = await ldaClientAdapter.inspectGermanLemma(trimmedVocabQuery, ldaMode);
-        if (!cancelled && data && data.valid !== false) {
+        setLemmaInspectorError(null);
+        const data = await ldaClientAdapter.inspectGermanLemma(trimmedVocabQuery, ldaMode, controller.signal);
+        if (!controller.signal.aborted && data && data.valid !== false) {
           setLemmaInspectorData(data);
         }
-      } catch {
-        // Fallback handled deterministically below
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setLemmaInspectorData(null);
+        setLemmaInspectorError(err instanceof Error ? err.message : 'Lemma inspection request failed.');
       }
     }, 120);
     return () => {
-      cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [trimmedVocabQuery, ldaMode]);
@@ -828,11 +839,17 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
                       Curated German Seed Lexicons (config.ARCHETYPE_LEXICONS)
                     </span>
                     <h4 className="font-serif text-base sm:text-lg font-bold text-parchment-50">
-                      72 Seed Lemmas Anchoring RQ₁–RQ₃ + {resolvedBoostWords.length} Balanced Domain Salience Boost Signifiers
+                      {(
+                        (resolvedSeeds['Traditional / Ecclesiastical'] || resolvedSeeds['Traditional / Theological'] || []).length +
+                        (resolvedSeeds['Neoliberal / Self-Optimization'] || resolvedSeeds['Neoliberal / Self-Help'] || []).length +
+                        (resolvedSeeds['Critical / Secular-Humanist'] || resolvedSeeds['Critical / Secular'] || []).length
+                      )} Seed Lemmas Anchoring RQ₁–RQ₃ + {resolvedBoostWords.length} Balanced Domain Salience Boost Signifiers
                     </h4>
                   </div>
                   <span className="px-2 py-0.5 rounded bg-white/[0.05] border border-white/10 font-mono text-[10px] text-parchment-200">
-                    26 Trad · 24 Neo · 22 Crit
+                    {(resolvedSeeds['Traditional / Ecclesiastical'] || resolvedSeeds['Traditional / Theological'] || []).length} Trad ·{' '}
+                    {(resolvedSeeds['Neoliberal / Self-Optimization'] || resolvedSeeds['Neoliberal / Self-Help'] || []).length} Neo ·{' '}
+                    {(resolvedSeeds['Critical / Secular-Humanist'] || resolvedSeeds['Critical / Secular'] || []).length} Crit
                   </span>
                 </div>
 
@@ -1030,7 +1047,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-white/[0.07]">
               <div>
                 <span className="font-mono text-[10px] uppercase tracking-widest text-traditional">
-                  1. The Master Dataset (20 CSV Shards + DNB_FULLTEXT_MASTER_MANIFEST.csv)
+                  1. The Master Dataset (127 Parquet Shards + DNB_FULLTEXT_MASTER_MANIFEST.csv)
                 </span>
                 <h3 className="font-serif text-lg sm:text-xl font-bold text-parchment-50">
                   Corpus Distribution by Unique Works, Complete Full Books, TOCs & Inhaltstexte
@@ -1375,7 +1392,7 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
               </div>
             </div>
             <p className="text-[10px] text-parchment-300 mt-2 font-mono">
-              Inflected forms („christlichen Kirchen“, „religiöser“) collapse to base lemmas (`christlich`, `kirche`, `religiös`); keeps only NOUN, PROPN, ADJ.
+              Inflected forms („christlichen Kirchen“, „religiöser“) collapse to base lemmas (<code>christlich</code>, <code>kirche</code>, <code>religiös</code>); keeps only NOUN, PROPN, ADJ.
             </p>
           </div>
 
@@ -1390,20 +1407,20 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
               </div>
               <div className="font-mono text-[11px] text-parchment-100 leading-relaxed bg-obsidian-900 p-2.5 rounded border border-white/[0.05] space-y-1">
                 <div className="flex justify-between">
-                  <span className="text-traditional">kirche_kirche</span>
-                  <span className="text-emerald-300">2× Boost + Phraser</span>
+                  <span className="text-traditional">christlich_kirche</span>
+                  <span className="text-emerald-300">2× Boost + Bigram</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-traditional">seelsorge</span>
-                  <span className="text-emerald-300">2× Boost</span>
+                  <span className="text-emerald-300">2× Boost (RQ₁)</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-neoliberal">achtsamkeit</span>
-                  <span className="text-parchment-300">1× Weight</span>
+                  <span className="text-emerald-300">2× Boost (RQ₂)</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-critical">religionskritik_religionskritik</span>
-                  <span className="text-emerald-300">2× Boost + Phraser</span>
+                  <span className="text-critical">religionskritik</span>
+                  <span className="text-emerald-300">2× Boost (RQ₃)</span>
                 </div>
               </div>
             </div>
@@ -1484,15 +1501,21 @@ export const PipelineExplainer: React.FC<PipelineExplainerProps> = ({
           lemmaInspectorData &&
           (lemmaInspectorData.clean_query === q || lemmaInspectorData.query?.toLowerCase() === qRaw.toLowerCase());
 
-        const activeStatusLabel = apiMatchesQuery
+        const activeStatusLabel = lemmaInspectorError
+          ? 'INSPECTOR UNAVAILABLE'
+          : apiMatchesQuery
           ? lemmaInspectorData.status_label
           : q.length < 3
           ? 'PRUNED AT STAGE 02 (Min-Length Gate |w| < 3)'
           : `EVALUATING IN |V| = ${vocabSize.toLocaleString()} DICTIONARY...`;
-        const activeStageNote = apiMatchesQuery
+        const activeStageNote = lemmaInspectorError
+          ? lemmaInspectorError
+          : apiMatchesQuery
           ? lemmaInspectorData.stage_note
           : 'Tracing lemma through 6-stage Token Attrition Funnel via /api/lemma-inspector...';
-        const activeBadgeColor = apiMatchesQuery
+        const activeBadgeColor = lemmaInspectorError
+          ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+          : apiMatchesQuery
           ? lemmaInspectorData.badge_color === 'emerald'
             ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
             : lemmaInspectorData.badge_color === 'amber'

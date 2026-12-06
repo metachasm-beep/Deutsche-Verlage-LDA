@@ -52,7 +52,7 @@ def build_token_attrition_telemetry(total_vocab_size: int = 38416, active_mode: 
                 "tokens_remaining": 894184957,
                 "retention_pct": 100.0,
                 "dropped_count": 0,
-                "rule": "Regex word extraction [a-zA-ZäöüÄÖÜß]+ across 10,612,079 DNB passages (10,042,681 unique works)",
+                "rule": "Regex word extraction [a-zA-ZäöüÄÖÜß]+ across 10,612,079 DNB passages (10,008,751 unique base works)",
                 "sample_pruned": ["[inhaltsverzeichnis:", "[kapitelübersicht:", "2021,", "isbn", "978-3-451"],
             },
             {
@@ -76,7 +76,12 @@ def build_token_attrition_telemetry(total_vocab_size: int = 38416, active_mode: 
                 "tokens_remaining": 375557682,
                 "retention_pct": 42.0,
                 "dropped_count": 237853198,
-                "rule": f"ALL_STOPWORDS ({len(lda_pipeline.ALL_STOPWORDS):,} words: 538 spaCy + 39 domain + 256 Fraktur + {len(lda_pipeline.NON_CANONICAL_LOC_AND_PER_NOISE)} PER/LOC)",
+                "rule": (
+                    f"ALL_STOPWORDS ({len(lda_pipeline.ALL_STOPWORDS):,} deduplicated union: "
+                    f"{len(lda_pipeline._BASE_STOPWORDS)} spaCy + {len(config.DOMAIN_STOPWORDS)} domain + "
+                    f"{len(lda_pipeline.FRAKTUR_AND_META_NOISE)} Fraktur/meta + {len(lda_pipeline.NON_CANONICAL_LOC_AND_PER_NOISE)} PER/LOC; "
+                    f"{len(lda_pipeline.CANONICAL_THEO_PHIL_WHITELIST)} sacred terms protected)"
+                ),
                 "sample_pruned": ["münchen", "berlin", "peter", "michael", "jedoch", "während", "bereits", "sowie"],
             },
             {
@@ -97,7 +102,7 @@ def build_token_attrition_telemetry(total_vocab_size: int = 38416, active_mode: 
                 "retention_pct": 12.7,
                 "dropped_count": 152179119,
                 "rule": "Phrases(min_count=5, threshold=10) + filter_extremes(no_below=5, no_above=0.55) + TfidfModel(smartirs='ntc' >= 0.065)",
-                "sample_pruned": ["buch", "leben", "mensch", "jahr", "zeit", "welt", "frage"],
+                "sample_pruned": ["entwicklung", "bedeutung", "darstellung", "untersuchung", "ergebnis", "möglichkeit", "situation"],
             },
         ],
         "stopwords_audit": {
@@ -146,8 +151,10 @@ def inspect_german_lemma(
         except Exception:
             pass
 
-    compound_parts = lda_pipeline.split_german_compound_lda(base_lemma)
-    is_boosted = (
+    compound_parts = (
+        [base_lemma] if active_mode == "unseeded" else lda_pipeline.split_german_compound_lda(base_lemma)
+    )
+    is_boosted = False if active_mode == "unseeded" else (
         base_lemma in lda_pipeline.RELIGIOUS_KEYWORDS_SET
         or clean_q in lda_pipeline.RELIGIOUS_KEYWORDS_SET
         or any(p in lda_pipeline.RELIGIOUS_KEYWORDS_SET for p in compound_parts)

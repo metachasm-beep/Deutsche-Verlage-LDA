@@ -41,6 +41,7 @@ import {
 import { QuantedaKeynessAndSTMPanel } from './QuantedaKeynessAndSTMPanel';
 import { InfoTooltip } from './InfoTooltip';
 import { BoostSignifiersEditor } from './BoostSignifiersEditor';
+import { escapeLatex, toAsciiBibtexKey, formatBibtexAuthor } from '../utils/academicExport';
 
 interface HypothesisAndExportWorkbenchProps {
   topics: Topic[];
@@ -233,20 +234,21 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
       const topicRows = topics
         .map((t) => {
           const tNum = `T${String(t.id + 1).padStart(2, '0')}`;
-          const lbl = getTopicDisplayLabel(t).replace(/&/g, '\\&');
+          const lbl = escapeLatex(getTopicDisplayLabel(t));
           const extraTags =
             t.assigned_labels && t.assigned_labels.length > 0
-              ? ` [${t.assigned_labels.join(', ').replace(/&/g, '\\&')}]`
+              ? ` [${escapeLatex(t.assigned_labels.join(', '))}]`
               : '';
           const regime = `${lbl}${extraTags}`;
           const conf = `${t.archetype?.confidence ?? 0}\\%`;
           const prev = `${t.prevalence ?? (100 / Math.max(1, topics.length)).toFixed(1)}\\%`;
           const topTerms = (t.keywords || [])
             .slice(0, 6)
-            .map((k) => k.word.replace('_', '\\_'))
+            .map((k) => escapeLatex(k.word))
             .join(', ');
-          const topPub = Object.keys(t.top_publishers || {})[0] || 'Verlag Herder';
-          return `    ${tNum} & ${regime} & ${conf} & ${prev} & \\textit{${topTerms}} & ${topPub.replace('&', '\\&')} \\\\`;
+          const rawTopPub = Object.keys(t.top_publishers || {})[0];
+          const topPub = rawTopPub ? escapeLatex(rawTopPub) : '---';
+          return `    ${tNum} & ${regime} & ${conf} & ${prev} & \\textit{${topTerms}} & ${topPub} \\\\`;
         })
         .join('\n');
 
@@ -255,13 +257,13 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
         : [
             { short_label: 'Unseeded', u_mass: -3.2269, regime_cv_accuracy: 73.1, regime_macro_f1: 50.7, r2_explanatory_power: 0.3396 },
             { short_label: 'Unsupervised', u_mass: -3.1992, regime_cv_accuracy: 74.9, regime_macro_f1: 54.0, r2_explanatory_power: 0.3736 },
-            { short_label: 'Seeded ($\\eta$-Matrix)', u_mass: -2.8888, regime_cv_accuracy: 74.7, regime_macro_f1: 59.6, r2_explanatory_power: 0.3613 },
+            { short_label: 'Seeded (η-Matrix)', u_mass: -2.8888, regime_cv_accuracy: 74.7, regime_macro_f1: 59.6, r2_explanatory_power: 0.3613 },
             { short_label: 'Supervised (sLDA)', u_mass: -3.1599, regime_cv_accuracy: 75.0, regime_macro_f1: 61.5, r2_explanatory_power: 0.3507 },
           ]
       )
         .map(
           (m) =>
-            `    ${m.short_label} & ${m.u_mass.toFixed(4)} & ${m.regime_cv_accuracy.toFixed(1)}\\% & ${m.regime_macro_f1.toFixed(1)}\\% & ${m.r2_explanatory_power.toFixed(3)} \\\\`
+            `    ${escapeLatex(m.short_label)} & ${m.u_mass.toFixed(4)} & ${m.regime_cv_accuracy.toFixed(1)}\\% & ${m.regime_macro_f1.toFixed(1)}\\% & ${m.r2_explanatory_power.toFixed(3)} \\\\`
         )
         .join('\n');
 
@@ -269,7 +271,7 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
         .slice(0, 10)
         .map(
           (p) =>
-            `    ${p.publisher.replace('&', '\\&')} & ${p.Traditional.toFixed(1)}\\% & ${p.Neoliberal.toFixed(1)}\\% & ${p.Critical.toFixed(1)}\\% \\\\`
+            `    ${escapeLatex(p.publisher)} & ${p.Traditional.toFixed(1)}\\% & ${p.Neoliberal.toFixed(1)}\\% & ${p.Critical.toFixed(1)}\\% \\\\`
         )
         .join('\n');
 
@@ -277,14 +279,14 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
         quantedaStm?.tier_fixed_effects_active &&
           (quantedaStm?.stm_covariate_regressions || []).some((r) => Boolean(r.tier_fixed_effects))
       );
+      const stmHasFieldFe = Boolean(quantedaStm?.field_fixed_effects_active);
       const fmtPctLatex = (v: number) => (v >= 0 ? `+${v.toFixed(2)}\\%` : `${v.toFixed(2)}\\%`);
       const stmRows = (quantedaStm?.stm_covariate_regressions || [])
         .map((r) => {
           const tId = `T${String(r.topic_id).padStart(2, '0')}`;
-          const safeLbl = r.topic_label
-            .replace(/^Topic\s+\d+\s*\(/, '')
-            .replace(/\)$/, '')
-            .replace(/&/g, '\\&');
+          const safeLbl = escapeLatex(
+            r.topic_label.replace(/^Topic\s+\d+\s*\(/, '').replace(/\)$/, '')
+          );
           const b1 = fmtPctLatex(r.secular_vs_confessional_effect_pct);
           const b2 = fmtPctLatex(r.diachronic_1970_2025_shift_pct);
           if (stmHasFe && r.tier_fixed_effects) {
@@ -297,10 +299,13 @@ export const HypothesisAndExportWorkbench: React.FC<HypothesisAndExportWorkbench
         })
         .join('\n');
 
-      const stmScopeLabel = `${corpusScope === 'core_publishers' ? 'Core Verified Book Publishers' : 'All DNB Catalog'}${fieldBalance === 'ipw_equal' ? ', IPW 1/8 Equal-Field WLS' : ''}${quantedaStm?.field_fixed_effects_active ? ' + 8-Field FE' : ''}`;
+      const stmScopeLabel = escapeLatex(
+        `${corpusScope === 'core_publishers' ? 'Core Verified Book Publishers' : 'All DNB Catalog'}${fieldBalance === 'ipw_equal' ? ', IPW 1/8 Equal-Field WLS' : ''}${stmHasFieldFe ? ' + 8-Field FE' : ''}`
+      );
+      const fieldFeTerm = stmHasFieldFe ? ' + \\sum_{f=1}^{7} \\delta_f \\text{Field}_f' : '';
       const stmFormula = stmHasFe
-        ? '$\\theta_{d,k} \\sim \\text{IsSecular}_d + \\text{TimeNorm}_d + \\gamma_1 \\text{Tier1} + \\gamma_2 \\text{Tier2} + \\gamma_3 \\text{Tier3}$'
-        : '$\\theta_{d,k} \\sim \\text{IsSecular}_d + \\text{TimeNorm}_d$';
+        ? `$\\theta_{d,k} \\sim \\text{IsSecular}_d + \\text{TimeNorm}_d + \\gamma_1 \\text{Tier1} + \\gamma_2 \\text{Tier2} + \\gamma_3 \\text{Tier3}${fieldFeTerm}$`
+        : `$\\theta_{d,k} \\sim \\text{IsSecular}_d + \\text{TimeNorm}_d${fieldFeTerm}$`;
       const stmColSpec = stmHasFe ? 'lp{4.4cm}rrrrrrr' : 'lp{5.8cm}rrrr';
       const stmFeHeaders = stmHasFe
         ? ' & \\textbf{$\\gamma_1$ T1} & \\textbf{$\\gamma_2$ T2} & \\textbf{$\\gamma_3$ T3}'
@@ -324,12 +329,12 @@ ${stmRows}
       return `% ============================================================================
 % LaTeX Booktabs Tables — Doctoral Dissertation (JNU, Centre for German Studies)
 % Scholar: Paul Marandi | Active Paradigm: ${ldaMode.toUpperCase()} (K = ${numTopics})
-% Required packages: \\usepackage{booktabs, array, caption}
+% Required packages: \\usepackage{booktabs, array, caption, amsmath}
 % ============================================================================
 
 \\begin{table}[htbp]
   \\centering
-  \\caption{Posterior Latent Topic Taxonomy ($K = ${numTopics}$, Mode = \\texttt{${ldaMode}}, $U_{\\text{Mass}} = ${coherenceScore.toFixed(4)}$, $C_v = ${(cvCoherence || 0.4366).toFixed(4)}$)}
+  \\caption{Posterior Latent Topic Taxonomy ($K = ${numTopics}$, Mode = \\texttt{${escapeLatex(ldaMode)}}, $U_{\\text{Mass}} = ${coherenceScore.toFixed(4)}$${cvCoherence != null ? `, $C_v = ${cvCoherence.toFixed(4)}$` : ''})}
   \\label{tab:lda_topic_taxonomy}
   \\footnotesize
   \\begin{tabular}{llrrp{5.8cm}l}
@@ -376,25 +381,29 @@ ${pubRows}
 
       topics.forEach((t) => {
         (t.representative_docs || []).forEach((doc, idx) => {
-          const authorRaw = doc.author && doc.author !== 'o. V.' ? doc.author : doc.publisher;
-          const cleanSurname =
-            authorRaw
-              .split(',')[0]
-              .split(' ')[0]
-              .replace(/[^a-zA-ZäöüÄÖÜß]/g, '')
-              .toLowerCase() || 'monograph';
-          const yr = String(doc.year || doc.date || '2020').replace(/\D/g, '') || '2020';
-          const baseKey = `${cleanSurname}${yr}t${t.id + 1}d${idx + 1}`;
+          const yr = String(doc.year || doc.date || '2020').replace(/\D/g, '').slice(0, 4) || '2020';
+          const baseKey = toAsciiBibtexKey(
+            doc.author && doc.author !== 'o. V.' ? doc.author : doc.publisher,
+            yr,
+            `t${t.id + 1}d${idx + 1}`
+          );
           if (seenKeys.has(baseKey)) return;
           seenKeys.add(baseKey);
 
-          const cleanTitle = (doc.title || '').replace(/\[.*?\]/g, '').trim();
+          const cleanTitle = escapeLatex((doc.title || '').replace(/\[.*?\]/g, '').trim());
+          const safePublisher = escapeLatex(doc.publisher || 'Unbekannter Verlag');
+          const safeAuthorField = formatBibtexAuthor(doc.author, doc.publisher);
+          const safeArch = escapeLatex(t.archetype?.label || 'Hybrid');
+          const probSuffix =
+            typeof doc.probability === 'number'
+              ? `, posterior $\\theta = ${doc.probability.toFixed(1)}\\%$`
+              : '';
           monographEntries.push(`@book{${baseKey},
-  author    = {${authorRaw}},
+  author    = ${safeAuthorField},
   title     = {{${cleanTitle}}},
   year      = {${yr}},
-  publisher = {${doc.publisher}},
-  note      = {DNB SRU v1.1 MARC21 Corpus, Latent Topic T${String(t.id + 1).padStart(2, '0')} (${t.archetype?.label || 'Hybrid'}, posterior $\\theta = ${doc.probability ?? 85}\\%$)}
+  publisher = {${safePublisher}},
+  note      = {DNB SRU v1.1 MARC21 Corpus, Latent Topic T${String(t.id + 1).padStart(2, '0')} (${safeArch}${probSuffix})}
 }`);
         });
       });
@@ -454,7 +463,7 @@ ${pubRows}
   year      = {2015}
 }
 
-${monographEntries.slice(0, 18).join('\n\n')}`;
+${monographEntries.join('\n\n')}`;
     }
 
     if (exportFormat === 'apa') {
@@ -464,7 +473,7 @@ ${monographEntries.slice(0, 18).join('\n\n')}`;
         'Jagarlamudi, J., Daumé III, H., & Udupa, R. (2012). Incorporating lexical priors into topic models. In Proceedings of the 13th Conference of the EACL (pp. 204–213).',
         'Marandi, P. (2026). Mediating faith and power: A computational topic modeling (LDA) analysis of German theological, self-help, and secular-academic publishing (1970–2025) [Doctoral dissertation, Centre for German Studies, Jawaharlal Nehru University].',
         'Röder, M., Both, A., & Hinneburg, A. (2015). Exploring the space of topic coherence measures. In Proceedings of the Eighth ACM International Conference on Web Search and Data Mining (pp. 399–408).',
-        'Santana, B., et al. (2025). Corpus-assisted topic modeling in Digital Humanities. Digital Humanities Quarterly, 19(2).',
+        'Santana, B., & Pimenta, F. (2025). Corpus-assisted topic modeling in Digital Humanities. Digital Humanities Quarterly, 19(2).',
         'Sievert, C., & Shirley, K. (2014). LDAvis: A method for visualizing and interpreting topics. In Proceedings of the ACL Workshop on Interactive Language Learning, Visualization, and Interfaces (pp. 63–70).',
       ]);
 
@@ -488,9 +497,9 @@ ${monographEntries.slice(0, 18).join('\n\n')}`;
 Standalone Computational Replication Script — German Publishing LDA (1970–2025)
 Scholar: Paul Marandi, Ph.D. Scholar, Centre for German Studies, SLL&CS, JNU
 Verified Run ID: ${prov.run_id || 'MF-VERIFIED'}
-Corpus SHA-256:  ${prov.corpus_sha256 || 'dnb_parquet_v12_127_shards_10612079_records'}
+Corpus SHA-256:  ${prov.corpus_sha256 || 'unavailable_in_lightweight_runtime'}
 Slice SHA-256:   ${prov.slice_signature_sha256 || 'active_slice'}
-Timestamp (UTC): ${prov.timestamp_utc || new Date().toISOString()}
+Timestamp (UTC): ${prov.timestamp_utc || 'precomputed_snapshot'}
 """
 
 import json
@@ -539,9 +548,15 @@ if __name__ == "__main__":
         slice_power_monitor: robustnessTelemetry?.slice_power_monitor || null,
         structural_breaks: robustnessTelemetry?.structural_breaks || null,
         active_paradigm: ldaMode,
+        active_provenance_tier: activeTier,
+        active_corpus_scope: corpusScope,
+        active_field_balance: fieldBalance,
+        tier_fixed_effects_active: tierFixedEffects,
+        field_fixed_effects_active: fieldFixedEffects,
+        religious_boost_words_count: religiousBoostWords.length,
         num_topics_k: numTopics,
         u_mass_coherence: coherenceScore,
-        cv_coherence: cvCoherence || 0.4366,
+        cv_coherence: cvCoherence,
         seed_boost_eta: seedBoost,
         base_eta: baseEta,
         slda_diagnostics: sldaDiagnostics,
@@ -573,8 +588,12 @@ if __name__ == "__main__":
     robustnessTelemetry,
     localSeeds,
     quantedaStm,
+    activeTier,
     corpusScope,
     fieldBalance,
+    tierFixedEffects,
+    fieldFixedEffects,
+    religiousBoostWords,
   ]);
 
   const handleCopyExport = () => {
@@ -743,10 +762,17 @@ if __name__ == "__main__":
 
             <div className="pt-2.5 mt-2.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-parchment-300">
               <span>
-                Quandt-Andrews Supremum Test: <strong className="text-emerald-300">sup F = 52.74 (t* = 2010, p &lt; 0.0001)</strong>
+                Reference Chow Break Curve (1975–2020): <strong className="text-emerald-300">illustrative multi-breakpoint trace</strong>
               </span>
               <span>
-                Pettitt Non-Parametric Change-Point: <strong className="text-neoliberal">K_T = 418 (p = 0.0002)</strong>
+                Live Active-Slice Pettitt Test:{' '}
+                <strong className="text-neoliberal">
+                  {robustnessTelemetry?.structural_breaks && robustnessTelemetry.structural_breaks.length > 0
+                    ? robustnessTelemetry.structural_breaks
+                        .map((sb) => `${sb.regime.split(' / ')[0]} t*=${sb.changepoint_year} (p=${sb.p_value})`)
+                        .join(' · ')
+                    : 'Awaiting live backend telemetry'}
+                </strong>
               </span>
             </div>
           </div>
@@ -760,45 +786,42 @@ if __name__ == "__main__":
                     Formal Dissertation Hypothesis Verification
                   </span>
                   <h3 className="font-serif text-base sm:text-lg font-bold text-parchment-50">
-                    Non-Parametric Mann-Kendall & Sen’s Slope Tests (RQ₁–RQ₃)
+                    Live Pettitt Change-Point &amp; CUSUM Diagnostics (RQ₁–RQ₃)
                   </h3>
                 </div>
                 <Award className="w-4 h-4 text-traditional" />
               </div>
 
               <div className="space-y-2.5">
-                {[
-                  {
-                    id: 'H₁ (RQ₁ · Ecclesiastical Contraction & Hybridization)',
-                    claim:
-                      'Traditional dogmatic and liturgical share contracts monotonically in relative market share while hybridizing with therapeutic pastoral vocabulary post-1990.',
-                    mk_z: 'z = -4.18',
-                    p_val: 'p = 0.00003',
-                    sens_slope: '-6.8% / decade',
-                    chow_break: '2010 (F = 48.9)',
-                    accent: 'border-traditional/40 text-traditional',
-                  },
-                  {
-                    id: 'H₂ (RQ₂ · Neoliberal Therapeutic Colonization)',
-                    claim:
-                      'Secularized mindfulness, resilience, and self-optimization signifiers exhibit a positive structural surge after 2000, displacing confessional soteriology in lifestyle imprints (Kösel, GU).',
-                    mk_z: 'z = +4.92',
-                    p_val: 'p < 0.00001',
-                    sens_slope: '+8.4% / decade',
-                    chow_break: '2008/10 (F = 52.7)',
-                    accent: 'border-neoliberal/40 text-neoliberal',
-                  },
-                  {
-                    id: 'H₃ (RQ₃ · Post-Secular Critical Institutionalization)',
-                    claim:
-                      'Macro-sociological critiques of secularization, religious pluralism, and clerical power expand significantly following the 1989/90 reunification and 2001 post-secular turn.',
-                    mk_z: 'z = +3.64',
-                    p_val: 'p = 0.00027',
-                    sens_slope: '+3.1% / decade',
-                    chow_break: '1990 & 2001 (F = 34.2)',
-                    accent: 'border-critical/40 text-critical',
-                  },
-                ].map((h) => (
+                {(robustnessTelemetry?.structural_breaks && robustnessTelemetry.structural_breaks.length > 0
+                  ? robustnessTelemetry.structural_breaks.map((sb, idx) => {
+                      const numP = Number(sb.p_value);
+                      const isSig = Number.isFinite(numP) && numP <= 0.05;
+                      const accent =
+                        idx === 0
+                          ? 'border-traditional/40 text-traditional'
+                          : idx === 1
+                          ? 'border-neoliberal/40 text-neoliberal'
+                          : 'border-critical/40 text-critical';
+                      const claim =
+                        idx === 0
+                          ? 'Evaluates diachronic trajectory of Traditional / Ecclesiastical topic prevalence across the active slice (1970s–2020s).'
+                          : idx === 1
+                          ? 'Evaluates post-2000 expansion of Neoliberal / Self-Optimization topic prevalence across the active slice (1970s–2020s).'
+                          : 'Evaluates trajectory of Critical / Secular-Humanist topic prevalence across the active slice (1970s–2020s).';
+                      return {
+                        id: `H${idx + 1} (${sb.regime})`,
+                        claim,
+                        statusLabel: isSig ? `SUPPORTED (p=${sb.p_value})` : `OBSERVED (p=${sb.p_value})`,
+                        isSig,
+                        cusum: `Z = ${sb.cusum_z}`,
+                        delta: `${sb.shift_delta_pct >= 0 ? '+' : ''}${sb.shift_delta_pct}%`,
+                        breakYr: `t* = ${sb.changepoint_year} (K_T=${sb.pettitt_k})`,
+                        accent,
+                      };
+                    })
+                  : []
+                ).map((h) => (
                   <div
                     key={h.id}
                     className={clsx(
@@ -808,8 +831,15 @@ if __name__ == "__main__":
                   >
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="font-mono text-[10px] font-bold uppercase">{h.id}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 font-mono text-[9px] text-emerald-300 font-bold">
-                        CONFIRMED ({h.p_val})
+                      <span
+                        className={clsx(
+                          'px-1.5 py-0.5 rounded border font-mono text-[9px] font-bold',
+                          h.isSig
+                            ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                            : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                        )}
+                      >
+                        {h.statusLabel}
                       </span>
                     </div>
                     <p className="text-[11px] text-parchment-200 leading-relaxed mb-2">
@@ -817,20 +847,25 @@ if __name__ == "__main__":
                     </p>
                     <div className="grid grid-cols-3 gap-1.5 font-mono text-[9px] text-parchment-300 pt-1.5 border-t border-white/[0.05]">
                       <div>
-                        <span className="block text-[8px] uppercase">Mann-Kendall</span>
-                        <strong className="text-parchment-100">{h.mk_z}</strong>
+                        <span className="block text-[8px] uppercase">CUSUM Z</span>
+                        <strong className="text-parchment-100">{h.cusum}</strong>
                       </div>
                       <div>
-                        <span className="block text-[8px] uppercase">Sen’s Slope</span>
-                        <strong className="text-parchment-100">{h.sens_slope}</strong>
+                        <span className="block text-[8px] uppercase">Pre→Post Δ</span>
+                        <strong className="text-parchment-100">{h.delta}</strong>
                       </div>
                       <div>
-                        <span className="block text-[8px] uppercase">Peak Break</span>
-                        <strong className="text-emerald-300">{h.chow_break}</strong>
+                        <span className="block text-[8px] uppercase">Pettitt Break</span>
+                        <strong className="text-emerald-300">{h.breakYr}</strong>
                       </div>
                     </div>
                   </div>
                 ))}
+                {(!robustnessTelemetry?.structural_breaks || robustnessTelemetry.structural_breaks.length === 0) && (
+                  <div className="p-3 rounded-xl bg-obsidian-900/80 border border-white/[0.06] font-mono text-[11px] text-parchment-300">
+                    Empirical Pettitt &amp; CUSUM hypothesis diagnostics will populate automatically once the active backend slice finishes loading.
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1142,7 +1177,10 @@ if __name__ == "__main__":
               {[1, 5, 15, 25, 50].map((val) => (
                 <button
                   key={val}
-                  onClick={() => setSeedBoost(val)}
+                  onClick={() => {
+                    setSeedBoost(val);
+                    onUpdateCustomSeeds(localSeeds, val, baseEta, true);
+                  }}
                   className={clsx(
                     'ml-1.5 px-1.5 py-0.5 rounded border cursor-pointer',
                     seedBoost === val

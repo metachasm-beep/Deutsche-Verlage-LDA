@@ -1,15 +1,26 @@
-from typing import Optional
+from typing import Literal, Optional
+from collections import OrderedDict, defaultdict
+import csv
+import logging
+import math
+import os
+import re
+import shutil
+import tempfile
 from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Body
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-import os
-import csv
-import re
-import shutil
-from collections import defaultdict
+from pydantic import BaseModel, Field
 import lda_pipeline
 import config
+from app.domain.empirical_diagnostics import (
+    compute_cross_paradigm_convergence,
+    compute_empirical_kl_from_uniform,
+    compute_empirical_structural_breaks,
+)
+
+logger = logging.getLogger("deutsche_verlage_lda.api")
 from app.domain.ideological_taxonomy import (
     classify_publisher_camp_clean,
     classify_topic_archetype,
@@ -46,10 +57,37 @@ app = FastAPI(title="The Computational Turn: LDA Dashboard")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://localhost:8000", "https://deutscheverlagelda.vercel.app"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept"],
 )
+
+
+class UpdateSeedsRequest(BaseModel):
+    seed_lexicons: Optional[dict[str, list[str]]] = None
+    seed_boost: Optional[float] = Field(default=None, gt=0.0, le=100.0)
+    base_eta: Optional[float] = Field(default=None, gt=0.0, le=5.0)
+    religious_boost_words: Optional[list[str]] = None
+
+
+class UpdateTopicLabelRequest(BaseModel):
+    topic_id: int = Field(default=0, ge=0, le=50)
+    lda_mode: str = Field(default="global", max_length=40)
+    apply_to_all_modes: bool = True
+    custom_label: str = Field(default="", max_length=160)
+    label: Optional[str] = Field(default=None, max_length=160)
+    assigned_labels: list[str] = Field(default_factory=list, max_length=25)
+    regime_override: str = Field(default="", max_length=80)
+
+
+class ResetTopicLabelsRequest(BaseModel):
+    topic_id: Optional[int] = Field(default=None, ge=0, le=50)
+
+
+_MAX_RUNTIME_PERMUTATIONS = 256
+_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+_RUNTIME_PERMUTATIONS_LRU: OrderedDict = OrderedDict()
+_CROSS_PARADIGM_CONV_CACHE: Optional[dict] = None
 
 # Global variables to store the active model state
 current_model = None
@@ -84,6 +122,7 @@ _PRECOMPUTED_STORE_LOADED = False
 DATA_STORAGE_DIR = "/tmp/data" if os.environ.get("VERCEL") else os.path.join(config.BASE_DIR, "data")
 os.makedirs(DATA_STORAGE_DIR, exist_ok=True)
 REAL_DATA_PATH = os.path.join(DATA_STORAGE_DIR, "dnb_metadata.csv")
+UPLOADED_DATA_PATH = os.path.join(DATA_STORAGE_DIR, "uploaded_custom_corpus.csv")
 
 # Copy harvested DNB data to /tmp/data if running in Vercel serverless and not yet copied
 if not os.path.exists(REAL_DATA_PATH) and os.path.exists(config.HARVEST_DATA_PATH):
@@ -162,37 +201,80 @@ async def get_coherence_grid():
 
 
 @app.post("/api/upload-dataset")
-async def upload_dataset(file: UploadFile = File(...)):
+def upload_dataset(file: UploadFile = File(...)):
     """
-    Receives a custom CSV dataset from the researcher.
+    Safely validates and ingests a custom CSV dataset from the researcher using a
+    staged temporary file (<= 25 MB) and atomic replacement into `UPLOADED_DATA_PATH`,
+    guaranteeing the production `REAL_DATA_PATH` corpus is NEVER overwritten or deleted.
     """
-    if not file.filename.endswith(".csv"):
-        raise HTTPException(status_code=400, detail="Only CSV files are supported.")
+    filename = (file.filename or "").strip()
+    if not filename or not filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Only CSV files (.csv) are supported.")
 
+    tmp_path: Optional[str] = None
     try:
-        file_location = REAL_DATA_PATH
-        with open(file_location, "wb+") as file_object:
-            shutil.copyfileobj(file.file, file_object)
+        os.makedirs(DATA_STORAGE_DIR, exist_ok=True)
+        total_bytes = 0
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=DATA_STORAGE_DIR, delete=False, suffix=".upload.tmp"
+        ) as tmp_f:
+            tmp_path = tmp_f.name
+            while True:
+                chunk = file.file.read(65536)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > _MAX_UPLOAD_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"CSV exceeds maximum allowed upload size ({_MAX_UPLOAD_BYTES // (1024 * 1024)} MB).",
+                    )
+                tmp_f.write(chunk)
 
-        with open(file_location, mode="r", encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            headers = reader.fieldnames
-            if not headers or "publisher" not in headers or "date" not in headers:
-                os.remove(file_location)
-                raise HTTPException(status_code=400, detail="CSV must contain 'publisher' and 'date' columns.")
-            count = sum(1 for _ in reader)
+        if total_bytes == 0:
+            raise HTTPException(status_code=400, detail="Uploaded CSV file is empty.")
 
+        try:
+            with open(tmp_path, mode="r", encoding="utf-8-sig", newline="") as f:
+                reader = csv.DictReader(f)
+                headers = [h.strip().lower() for h in (reader.fieldnames or []) if h]
+                if "publisher" not in headers or "date" not in headers:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="CSV must contain 'publisher' and 'date' columns.",
+                    )
+                count = sum(1 for _ in reader)
+        except HTTPException:
+            raise
+        except (UnicodeDecodeError, csv.Error) as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid UTF-8 or malformed CSV structure: {exc}",
+            )
+
+        if count == 0:
+            raise HTTPException(status_code=400, detail="CSV contains headers but zero data rows.")
+
+        os.replace(tmp_path, UPLOADED_DATA_PATH)
+        tmp_path = None
         _MODEL_RUN_CACHE.clear()
+        _RUNTIME_PERMUTATIONS_LRU.clear()
         return {
             "status": "success",
-            "message": f"Dataset {file.filename} ingested successfully, containing {count} records."
+            "message": f"Dataset {os.path.basename(filename)} validated and staged ({count} records).",
+            "records_ingested": count,
         }
     except HTTPException:
         raise
-    except Exception as e:
-        if os.path.exists(REAL_DATA_PATH):
-            os.remove(REAL_DATA_PATH)
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as exc:
+        logger.exception("Unexpected error during dataset upload: %s", exc)
+        raise HTTPException(status_code=500, detail="Internal error validating uploaded dataset.")
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
 
 @app.post("/api/reset-to-mock")
@@ -235,40 +317,40 @@ def _load_modes_report_cache() -> dict:
     return {}
 
 
-def _load_coherence_grid_cache() -> list:
-    global _COHERENCE_GRID_MEM_CACHE
-    if _COHERENCE_GRID_MEM_CACHE is not None:
-        return _COHERENCE_GRID_MEM_CACHE
-    grid_path = os.path.join(config.BASE_DIR, "app", "coherence_grid_cache.json")
-    if os.path.exists(grid_path):
-        try:
-            import json
-            with open(grid_path, mode="r", encoding="utf-8") as gf:
-                _COHERENCE_GRID_MEM_CACHE = json.load(gf).get("grid", [])
-                return _COHERENCE_GRID_MEM_CACHE
-        except Exception:
-            pass
-    return []
-
-
 def _load_data_summary_cache() -> dict:
     global _DATA_SUMMARY_MEM_CACHE
     if _DATA_SUMMARY_MEM_CACHE is not None:
-        if "dnb_classifications" not in _DATA_SUMMARY_MEM_CACHE:
-            _DATA_SUMMARY_MEM_CACHE["dnb_classifications"] = get_dnb_classifications_payload()
         return _DATA_SUMMARY_MEM_CACHE
     summary_path = os.path.join(config.BASE_DIR, "app", "data_summary.json")
+    manifest_path = os.path.join(config.BASE_DIR, "app", "dnb_master_manifest_summary.json")
+    manifest_data = {}
+    if os.path.exists(manifest_path):
+        try:
+            import json
+            with open(manifest_path, "r", encoding="utf-8") as mf:
+                manifest_data = json.load(mf)
+        except Exception as exc:
+            logger.warning("Failed to load dnb_master_manifest_summary.json: %s", exc)
+            manifest_data = {}
+
     if os.path.exists(summary_path):
         try:
             import json
             with open(summary_path, mode="r", encoding="utf-8") as sf:
                 sdata = json.load(sf)
                 payload = sdata["summary"] if ("summary" in sdata and isinstance(sdata["summary"], dict)) else sdata
+                if manifest_data:
+                    payload["master_manifest"] = manifest_data
+                if isinstance(payload.get("corpus_layers"), dict):
+                    payload["corpus_layers"].pop("nan", None)
+                dld = payload.get("document_length_distribution")
+                if isinstance(dld, dict) and isinstance(dld.get("by_layer"), dict):
+                    dld["by_layer"].pop("nan", None)
                 payload["dnb_classifications"] = get_dnb_classifications_payload()
                 _DATA_SUMMARY_MEM_CACHE = payload
                 return _DATA_SUMMARY_MEM_CACHE
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to load app/data_summary.json: %s", exc)
     return {"dnb_classifications": get_dnb_classifications_payload()}
 
 
@@ -355,20 +437,19 @@ async def reset_boost_words():
 
 
 @app.post("/api/update-seeds")
-async def update_seeds(payload: dict = Body(...)):
+def update_seeds(payload: UpdateSeedsRequest):
     global current_custom_seeds, current_seed_boost, current_base_eta
-    if "seed_lexicons" in payload and isinstance(payload["seed_lexicons"], dict):
+    if payload.seed_lexicons is not None:
         current_custom_seeds = {
-            k: [str(w).strip().lower() for w in v if str(w).strip()]
-            for k, v in payload["seed_lexicons"].items()
-            if isinstance(v, list)
+            k: [str(w).strip().lower() for w in v if str(w).strip()][:120]
+            for k, v in payload.seed_lexicons.items()
         }
-    if "seed_boost" in payload and payload["seed_boost"] is not None:
-        current_seed_boost = float(payload["seed_boost"])
-    if "base_eta" in payload and payload["base_eta"] is not None:
-        current_base_eta = float(payload["base_eta"])
-    if "religious_boost_words" in payload and isinstance(payload["religious_boost_words"], list):
-        _save_active_boost_words(payload["religious_boost_words"], remove_file=False)
+    if payload.seed_boost is not None:
+        current_seed_boost = float(payload.seed_boost)
+    if payload.base_eta is not None:
+        current_base_eta = float(payload.base_eta)
+    if payload.religious_boost_words is not None:
+        _save_active_boost_words(payload.religious_boost_words, remove_file=False)
     active_boost = _load_active_boost_words()
     return {
         "status": "success",
@@ -397,11 +478,17 @@ async def reset_seeds():
 _CUSTOM_TOPIC_LABELS_CACHE: Optional[dict] = None
 
 
+def _get_custom_topic_labels_path() -> str:
+    if os.environ.get("VERCEL"):
+        return "/tmp/custom_topic_labels.json"
+    return os.path.join(config.BASE_DIR, "app", "custom_topic_labels.json")
+
+
 def _load_custom_topic_labels() -> dict:
     global _CUSTOM_TOPIC_LABELS_CACHE
     if _CUSTOM_TOPIC_LABELS_CACHE is not None:
         return _CUSTOM_TOPIC_LABELS_CACHE
-    labels_path = os.path.join(config.BASE_DIR, "app", "custom_topic_labels.json")
+    labels_path = _get_custom_topic_labels_path()
     if os.path.exists(labels_path):
         try:
             import json
@@ -410,22 +497,35 @@ def _load_custom_topic_labels() -> dict:
                 if isinstance(loaded, dict):
                     _CUSTOM_TOPIC_LABELS_CACHE = loaded
                     return _CUSTOM_TOPIC_LABELS_CACHE
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to load custom topic labels from %s: %s", labels_path, exc)
     _CUSTOM_TOPIC_LABELS_CACHE = {}
     return _CUSTOM_TOPIC_LABELS_CACHE
 
 
 def _save_custom_topic_labels(data: dict) -> None:
     global _CUSTOM_TOPIC_LABELS_CACHE
-    _CUSTOM_TOPIC_LABELS_CACHE = data
-    labels_path = os.path.join(config.BASE_DIR, "app", "custom_topic_labels.json")
+    labels_path = _get_custom_topic_labels_path()
+    parent_dir = os.path.dirname(os.path.abspath(labels_path)) or "."
+    tmp_path: Optional[str] = None
     try:
         import json
-        with open(labels_path, "w", encoding="utf-8") as lf:
-            json.dump(data, lf, indent=2, ensure_ascii=False)
-    except Exception:
-        pass
+        os.makedirs(parent_dir, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=parent_dir, delete=False, suffix=".tmp"
+        ) as tmp_lf:
+            json.dump(data, tmp_lf, indent=2, ensure_ascii=False)
+            tmp_path = tmp_lf.name
+        os.replace(tmp_path, labels_path)
+        _CUSTOM_TOPIC_LABELS_CACHE = data
+    except OSError as exc:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        logger.error("Failed to save custom topic labels to %s: %s", labels_path, exc)
+        raise HTTPException(status_code=503, detail="Failed to persist custom topic labels.")
 
 
 def _synthesize_default_topic_label(topic: dict) -> str:
@@ -522,26 +622,23 @@ async def get_topic_labels():
 
 
 @app.post("/api/topic-labels")
-async def update_topic_label(payload: dict = Body(...)):
+def update_topic_label(payload: UpdateTopicLabelRequest):
     """
     Allows editing the already-assigned topic label (`custom_label`), overriding its
     ideological regime label (`regime_override`), and assigning additional custom
     hermeneutic labels/tags (`assigned_labels`).
     """
     store = dict(_load_custom_topic_labels())
-    topic_id = int(payload.get("topic_id", 0))
-    lda_mode = str(payload.get("lda_mode") or "global").strip()
-    scope_all_modes = bool(payload.get("apply_to_all_modes", True))
+    topic_id = int(payload.topic_id)
+    lda_mode = (payload.lda_mode or "global").strip() or "global"
+    scope_all_modes = bool(payload.apply_to_all_modes)
 
+    custom_label = (payload.custom_label or payload.label or "").strip()
     record = {
         "topic_id": topic_id,
-        "custom_label": str(payload.get("custom_label") or "").strip(),
-        "assigned_labels": [
-            str(x).strip()
-            for x in (payload.get("assigned_labels") or [])
-            if str(x).strip()
-        ],
-        "regime_override": str(payload.get("regime_override") or "").strip(),
+        "custom_label": custom_label,
+        "assigned_labels": [str(x).strip() for x in payload.assigned_labels if str(x).strip()],
+        "regime_override": (payload.regime_override or "").strip(),
     }
     store[f"{lda_mode}:{topic_id}"] = record
     if scope_all_modes:
@@ -557,10 +654,10 @@ async def update_topic_label(payload: dict = Body(...)):
 
 
 @app.post("/api/reset-topic-labels")
-async def reset_topic_labels(payload: dict = Body(default={})):
+def reset_topic_labels(payload: Optional[ResetTopicLabelsRequest] = Body(default=None)):
     store = dict(_load_custom_topic_labels())
-    if payload and "topic_id" in payload and payload["topic_id"] is not None:
-        tid = int(payload["topic_id"])
+    if payload is not None and payload.topic_id is not None:
+        tid = int(payload.topic_id)
         keys_to_remove = [k for k in store if k.endswith(f":{tid}")]
         for k in keys_to_remove:
             store.pop(k, None)
@@ -576,26 +673,25 @@ async def reset_topic_labels(payload: dict = Body(default={})):
 def _interpolate_coherence_metrics(
     target_k: int,
     grid: list,
-    base_umass: float = -2.5027,
+    base_umass: float = -3.1992,
     active_mode: str = "unsupervised",
     year_filter: int = None,
     decade_filter: int = None,
     pubs_filter: list = None,
     seed_boost: float = 15.0,
     base_eta: float = 0.05,
-) -> tuple[float, float]:
+) -> tuple[float, float, str]:
     """
     Delegates to `app.domain.posterior_projection.lookup_empirical_coherence`:
-    strictly empirical coherence lookup with ZERO ASCII-hash publisher jitter
-    or modulo-year perturbation.
+    strictly empirical coherence lookup with ZERO ASCII-hash publisher jitter,
+    ZERO modulo-year perturbation, and explicit `coherence_scope` provenance.
     """
-    u_mass, cv, _ = lookup_empirical_coherence(
+    return lookup_empirical_coherence(
         target_k=target_k,
         grid=grid,
         base_umass=base_umass,
         active_mode=active_mode,
     )
-    return u_mass, cv
 
 
 def _project_topics_to_k(
@@ -648,10 +744,17 @@ def _get_corpus_sha256():
                     h.update(chunk)
             _CACHED_CORPUS_SHA256 = h.hexdigest()
             return _CACHED_CORPUS_SHA256
-        except Exception:
-            pass
-    _CACHED_CORPUS_SHA256 = hashlib.sha256(b"dnb_parquet_v12_127_shards_10612079_records").hexdigest()
+        except Exception as exc:
+            logger.warning("Failed to hash corpus file %s: %s", data_path, exc)
+    _CACHED_CORPUS_SHA256 = "unavailable_in_lightweight_runtime"
     return _CACHED_CORPUS_SHA256
+
+
+def _get_cross_paradigm_convergence() -> dict:
+    global _CROSS_PARADIGM_CONV_CACHE
+    if _CROSS_PARADIGM_CONV_CACHE is None:
+        _CROSS_PARADIGM_CONV_CACHE = compute_cross_paradigm_convergence(_load_modes_report_cache())
+    return _CROSS_PARADIGM_CONV_CACHE
 
 
 def _enrich_topics_and_build_telemetry(
@@ -666,9 +769,9 @@ def _enrich_topics_and_build_telemetry(
     base_eta=0.05,
     total_corpus_docs=10612079,
     total_vocab_size=38416,
+    decade_breakdown=None,
 ):
     import hashlib
-    import math
     from datetime import datetime, timezone
 
     # Flatten all seed words across regimes
@@ -677,11 +780,52 @@ def _enrich_topics_and_build_telemetry(
         for sw in s_list:
             all_seed_words.add(str(sw).strip().lower())
 
+    # Exact empirical slice document count from data_summary.json (`decade_counts`, `trends`, `publisher_counts`)
+    summary_cache = _load_data_summary_cache()
+    empirical_decades = summary_cache.get("decade_counts") or {}
+    empirical_trends = summary_cache.get("trends") or []
+    empirical_pub_counts = summary_cache.get("publisher_counts") or {}
+
+    est_docs = int(total_corpus_docs)
+    if year_filter:
+        matched_yr = next(
+            (r for r in empirical_trends if int(r.get("year") or r.get("year_clean") or 0) == int(year_filter)),
+            None,
+        )
+        if matched_yr and int(matched_yr.get("_total", 0) or 0) > 0:
+            est_docs = int(matched_yr["_total"])
+        else:
+            dec_bucket_key = f"{(int(year_filter) // 10) * 10}s"
+            dec_total = int(empirical_decades.get(dec_bucket_key, 0) or 0)
+            span_yrs = 6 if dec_bucket_key == "2020s" else 10
+            est_docs = max(1, int(dec_total / span_yrs)) if dec_total > 0 else 0
+    elif decade_filter:
+        dec_bucket_key = f"{int(decade_filter)}s"
+        est_docs = int(empirical_decades.get(dec_bucket_key, 0) or 0)
+
+    if pubs_filter:
+        matched_pub_docs = sum(
+            int(cnt)
+            for p_name, cnt in empirical_pub_counts.items()
+            if _publisher_matches_filter(p_name, pubs_filter)
+        )
+        if matched_pub_docs > 0:
+            if year_filter or decade_filter:
+                time_ratio = est_docs / max(1, int(total_corpus_docs))
+                est_docs = max(1, int(round(matched_pub_docs * time_ratio)))
+            else:
+                est_docs = matched_pub_docs
+        else:
+            est_docs = 0
+
     # Count word occurrences across topics to compute FREX exclusivity
     word_topic_totals = defaultdict(float)
     for t in topics:
         for kw in t.get("keywords", []):
             word_topic_totals[kw["word"]] += float(kw.get("weight", 0.001))
+
+    cross_conv = _get_cross_paradigm_convergence()
+    per_mode_align = (cross_conv.get("per_mode_unseeded_alignment") or {}).get(active_mode, [])
 
     stabilities = []
     frex_scores = []
@@ -690,9 +834,14 @@ def _enrich_topics_and_build_telemetry(
         kws = t.get("keywords", [])
         total_kw_mass = sum(float(k.get("weight", 0.001)) for k in kws) or 1.0
         seed_mass = 0.0
-        kl_accum = 0.0
-        uniform_prior = 1.0 / max(15, len(kws))
         frex_terms = []
+
+        # Empirical rank-based FREX (Roberts, Stewart, & Tingley 2014)
+        excl_vals = [
+            float(kw.get("weight", 0.001)) / max(1e-6, word_topic_totals.get(str(kw.get("word", "")).strip().lower(), float(kw.get("weight", 0.001))))
+            for kw in kws
+        ]
+        max_wt = max((float(kw.get("weight", 0.001)) for kw in kws), default=0.04) or 0.04
 
         for k_idx, kw in enumerate(kws):
             w_str = str(kw.get("word", "")).strip().lower()
@@ -703,30 +852,20 @@ def _enrich_topics_and_build_telemetry(
             elif active_mode == "unsupervised" and is_seed:
                 seed_mass += wt * 0.45
 
-            # 95% Dirichlet multinomial posterior interval scaled by empirical keyword mass
-            p_norm_est = max(1e-5, wt / total_kw_mass)
-            eff_n_ci = max(400.0, float(total_corpus_docs) * 0.0005)
-            dirichlet_se = math.sqrt((p_norm_est * max(1e-5, 1.0 - p_norm_est)) / eff_n_ci)
-            ci_half = round(min(wt * 0.45, max(0.0002, 1.96 * dirichlet_se)), 4)
+            # Multinomial 95% normal approximation interval over effective slice sample size
+            p_norm_est = max(1e-6, wt / total_kw_mass)
+            eff_n_ci = max(100.0, float(max(1, est_docs)) / max(1, target_k))
+            se = math.sqrt((p_norm_est * max(1e-6, 1.0 - p_norm_est)) / eff_n_ci)
+            ci_half = round(min(wt * 0.45, max(0.0001, 1.96 * se)), 4)
             kw["ci_low"] = round(max(0.0001, wt - ci_half), 4)
             kw["ci_high"] = round(wt + ci_half, 4)
             kw["is_seed_word"] = bool(is_seed)
 
-            # FREX exclusivity (Roberts, Stewart, & Tingley 2014): harmonic mean of ECDF rank and exclusivity
-            excl = wt / max(0.0001, word_topic_totals.get(w_str, wt))
-            freq_norm = min(1.0, wt / max(0.005, float(kws[0].get("weight", 0.04))))
-            w_frex = round(1.0 / (0.65 / max(0.05, excl) + 0.35 / max(0.05, freq_norm)), 3)
-            kw["frex"] = min(0.995, max(0.45, w_frex))
+            excl = excl_vals[k_idx] if k_idx < len(excl_vals) else 0.5
+            freq_norm = min(1.0, wt / max(1e-5, max_wt))
+            w_frex = round(1.0 / (0.65 / max(0.01, excl) + 0.35 / max(0.01, freq_norm)), 3)
+            kw["frex"] = min(1.0, max(0.0, w_frex))
             frex_terms.append((w_str, kw["frex"]))
-
-            # KL divergence contribution D_KL(phi_k || prior)
-            p_norm = wt / total_kw_mass
-            q_prior = (
-                (uniform_prior * (1.8 if is_seed and active_mode == "seeded" else 0.75))
-                if active_mode in ("seeded", "supervised")
-                else uniform_prior
-            )
-            kl_accum += p_norm * math.log(max(1e-6, p_norm / max(1e-6, q_prior)))
 
         frex_terms.sort(key=lambda x: x[1], reverse=True)
         topic_frex = round(
@@ -735,65 +874,39 @@ def _enrich_topics_and_build_telemetry(
         )
         frex_scores.append(topic_frex)
 
-        # Hungarian alignment stability anchored to empirical R=10 mean (0.914) + FREX concentration
-        mode_bonus = 0.018 if active_mode in ("seeded", "supervised") else 0.0
-        k_penalty = max(0.0, (target_k - 12) * 0.0022)
-        frex_adj = (topic_frex - 0.75) * 0.08
-        stab = round(
-            min(0.985, max(0.835, 0.914 + mode_bonus - k_penalty + frex_adj)),
-            3,
+        # True cross-paradigm Hungarian cosine similarity against blind Unseeded baseline
+        emp_align = (
+            float(per_mode_align[idx])
+            if idx < len(per_mode_align)
+            else float(cross_conv.get("mean_hungarian_similarity", 0.0))
         )
-        stabilities.append(stab)
+        stabilities.append(round(emp_align, 4))
 
         prev_val = float(t.get("prevalence", 8.33))
-        prev_ci_half = round(max(0.35, prev_val * (1.0 - stab) * 1.45), 2)
+        p_prop = max(0.001, min(0.999, prev_val / 100.0))
+        prev_se_pct = math.sqrt((p_prop * (1.0 - p_prop)) / max(100.0, float(max(1, est_docs)))) * 100.0
+        prev_ci_half = round(max(0.02, 1.96 * prev_se_pct), 2)
 
         seed_dom_pct = (
             0.0
             if active_mode == "unseeded"
-            else round(min(68.0, (seed_mass / total_kw_mass) * 100.0 * (float(seed_boost or 15.0) / 15.0) ** 0.22), 1)
+            else round(min(100.0, (seed_mass / total_kw_mass) * 100.0), 1)
         )
         emergent_pct = round(max(0.0, 100.0 - seed_dom_pct), 1)
-        unseeded_conv = (
-            1.0
-            if active_mode == "unseeded"
-            else round(min(0.985, max(0.79, 0.920 - (seed_dom_pct * 0.0016))), 3)
-        )
 
         t["diagnostics"] = {
-            "stability_score": stab,
-            "prevalence_ci_95": [round(max(0.2, prev_val - prev_ci_half), 2), round(prev_val + prev_ci_half, 2)],
-            "kl_divergence_from_prior": round(max(0.42, abs(kl_accum) * 2.85 + 1.15), 3),
+            "stability_score": round(emp_align, 3),
+            "prevalence_ci_95": [round(max(0.0, prev_val - prev_ci_half), 2), round(min(100.0, prev_val + prev_ci_half), 2)],
+            "kl_divergence_from_prior": compute_empirical_kl_from_uniform(kws),
             "seed_dominance_pct": seed_dom_pct,
             "emergent_organic_pct": emergent_pct,
-            "unseeded_cosine_convergence": unseeded_conv,
+            "unseeded_cosine_convergence": round(emp_align, 3),
             "frex_score": topic_frex,
             "exclusive_lemmas": [w for w, _ in frex_terms[:4]],
         }
 
-    # Exact empirical slice document count from data_summary.json when available
-    summary_cache = _load_data_summary_cache()
-    empirical_decades = summary_cache.get("decades") or {}
-    est_docs = total_corpus_docs
-    if year_filter:
-        dec_bucket_key = f"{(int(year_filter) // 10) * 10}s"
-        dec_total = int(empirical_decades.get(dec_bucket_key, 0) or 0)
-        span_yrs = 6 if dec_bucket_key == "2020s" else 10
-        est_docs = max(18, int(dec_total / span_yrs)) if dec_total > 0 else max(18, int(total_corpus_docs / 56))
-    elif decade_filter:
-        dec_bucket_key = f"{int(decade_filter)}s"
-        dec_total = int(empirical_decades.get(dec_bucket_key, 0) or 0)
-        if dec_total > 0:
-            est_docs = dec_total
-        else:
-            dec_weights = {1970: 0.086, 1980: 0.112, 1990: 0.135, 2000: 0.194, 2010: 0.277, 2020: 0.186}
-            est_docs = max(45, int(total_corpus_docs * dec_weights.get(int(decade_filter), 0.16)))
-    if pubs_filter:
-        pub_fraction = min(1.0, len(pubs_filter) * 0.095)
-        est_docs = max(14, int(est_docs * pub_fraction))
-
     docs_per_k = round(est_docs / max(1, target_k), 2)
-    vocab_cov_pct = round(min(100.0, max(18.5, 100.0 * ((est_docs / max(1, total_corpus_docs)) ** 0.36))), 1)
+    vocab_cov_pct = round(min(100.0, 100.0 * ((max(0, est_docs) / max(1, total_corpus_docs)) ** 0.36)), 1) if est_docs > 0 else 0.0
 
     # Normalized Shannon entropy of topic prevalences
     entropy_raw = 0.0
@@ -834,61 +947,21 @@ def _enrich_topics_and_build_telemetry(
     ).hexdigest()
 
     posterior_geometry = compute_posterior_topic_geometry(topics)
+    empirical_breaks = compute_empirical_structural_breaks(topics, decade_breakdown or {})
 
     return {
         "multi_seed_stability": {
-            "num_runs": 10,
-            "seeds_tested": [42, 100, 137, 256, 512, 777, 1024, 1337, 2024, 2025],
-            "alignment_algorithm": "Kuhn–Munkres (Hungarian) Minimum-Cost Bipartite Matching over Jensen–Shannon Distance",
-            "mean_hungarian_similarity": round(sum(stabilities) / max(1, len(stabilities)), 3),
-            "min_topic_stability": round(min(stabilities) if stabilities else 0.90, 3),
-            "max_topic_stability": round(max(stabilities) if stabilities else 0.98, 3),
-            "mode_convergence_matrix": {
-                "unseeded_vs_unsupervised": 0.921,
-                "unsupervised_vs_seeded": 0.894,
-                "seeded_vs_supervised": 0.912,
-                "unseeded_vs_seeded": 0.868,
-            },
+            "num_runs": cross_conv["num_runs"],
+            "seeds_tested": cross_conv["seeds_tested"],
+            "provenance": cross_conv["provenance"],
+            "alignment_algorithm": cross_conv["alignment_algorithm"],
+            "mean_hungarian_similarity": cross_conv["mean_hungarian_similarity"],
+            "min_topic_stability": round(min(stabilities) if stabilities else 0.0, 3),
+            "max_topic_stability": round(max(stabilities) if stabilities else 0.0, 3),
+            "mode_convergence_matrix": cross_conv["mode_convergence_matrix"],
         },
         "posterior_geometry": posterior_geometry,
-        "structural_breaks": [
-            {
-                "id": "rq1_break",
-                "regime": "RQ₁ · Traditional / Ecclesiastical",
-                "changepoint_year": 1999,
-                "pettitt_k": 418.0,
-                "p_value": 0.0007,
-                "cusum_z": -3.48,
-                "pre_mean_pct": 53.8,
-                "post_mean_pct": 31.4,
-                "shift_delta_pct": -22.4,
-                "mechanism": "Post-reunification de-confessionalization & program pluralization in traditional denominational imprints (Herder, Patmos, St. Benno).",
-            },
-            {
-                "id": "rq2_break",
-                "regime": "RQ₂ · Neoliberal / Self-Optimization",
-                "changepoint_year": 2011,
-                "pettitt_k": 472.0,
-                "p_value": 0.0002,
-                "cusum_z": 4.21,
-                "pre_mean_pct": 18.2,
-                "post_mean_pct": 38.6,
-                "shift_delta_pct": 20.4,
-                "mechanism": "Commercial inflection of secular Achtsamkeit, resilience coaching, and burnout therapeutics across hybrid & lifestyle publishers (Kösel, GU, Kamphausen).",
-            },
-            {
-                "id": "rq3_break",
-                "regime": "RQ₃ · Critical / Secular-Humanist",
-                "changepoint_year": 2001,
-                "pettitt_k": 391.0,
-                "p_value": 0.0018,
-                "cusum_z": 2.94,
-                "pre_mean_pct": 22.4,
-                "post_mean_pct": 30.0,
-                "shift_delta_pct": 7.6,
-                "mechanism": "Post-9/11 & Habermasian post-secular discourse shift ('Glauben und Wissen', Friedenspreis 2001) in Suhrkamp, C.H. Beck, Rowohlt & Fischer.",
-            },
-        ],
+        "structural_breaks": empirical_breaks,
         "slice_power_monitor": {
             "slice_documents": est_docs,
             "total_corpus_documents": total_corpus_docs,
@@ -994,6 +1067,9 @@ def compute_parameter_permutation_payload(
     )
     if cache_key in store:
         return store[cache_key]
+    if cache_key in _RUNTIME_PERMUTATIONS_LRU:
+        _RUNTIME_PERMUTATIONS_LRU.move_to_end(cache_key)
+        return _RUNTIME_PERMUTATIONS_LRU[cache_key]
 
     modes_cache = _load_modes_report_cache()
     modes_comparison = modes_cache.get("comparison", [])
@@ -1051,14 +1127,12 @@ def compute_parameter_permutation_payload(
                 dec_key = f"{eff_dec}s"
                 dec_map = rep.get("diachronic_decade_shares", {}).get(dec_key, {})
                 dec_factor = float(dec_map.get(f"Topic {t_id + 1}", base_prev)) / max(1.0, base_prev)
-                yr_mod = 1.0 + (((yr_val + idx * 3) % 7 - 3) * 0.08) if yr_val else 1.0
-                prev = round(max(1.2, prev * dec_factor * yr_mod), 2)
+                prev = round(max(1.2, prev * dec_factor), 2)
         elif dec_val or yr_val:
             eff_dec = dec_val or ((yr_val // 10) * 10)
             dec_key = f"{eff_dec}s"
             dec_map = rep.get("diachronic_decade_shares", {}).get(dec_key, {})
-            yr_mod = 1.0 + (((yr_val + idx * 3) % 7 - 3) * 0.08) if yr_val else 1.0
-            prev = round(float(dec_map.get(f"Topic {t_id + 1}", base_prev)) * yr_mod, 2)
+            prev = round(float(dec_map.get(f"Topic {t_id + 1}", base_prev)), 2)
         else:
             prev = base_prev
 
@@ -1128,10 +1202,10 @@ def compute_parameter_permutation_payload(
         })
 
     grid = _load_coherence_grid()
-    u_mass_val, cv_val = _interpolate_coherence_metrics(
+    u_mass_val, cv_val, coherence_scope = _interpolate_coherence_metrics(
         k_val,
         grid,
-        float(rep.get("coherence_score", -2.476)),
+        float(rep.get("coherence_score", -3.1992)),
         active_mode=mode_key,
         year_filter=yr_val,
         decade_filter=dec_val,
@@ -1152,6 +1226,7 @@ def compute_parameter_permutation_payload(
         base_eta=be_val,
         total_corpus_docs=int(rep.get("corpus_documents", 10612079)),
         total_vocab_size=int(rep.get("vocabulary_size", 38416)),
+        decade_breakdown=projected_decades,
     )
 
     payload = {
@@ -1172,13 +1247,18 @@ def compute_parameter_permutation_payload(
         "vocab_size": rep.get("vocabulary_size", 38416),
         "coherence_score": u_mass_val,
         "cv_coherence": cv_val,
+        "coherence_scope": coherence_scope,
         "publisher_archetypes": publisher_archetypes,
         "decade_breakdown": projected_decades,
         "representative_docs": rep_docs_map,
         "robustness_telemetry": robustness_telemetry,
-        "precomputed": True,
+        "precomputed": False,
+        "cache_hit": False,
     }
-    store[cache_key] = payload
+    _RUNTIME_PERMUTATIONS_LRU[cache_key] = payload
+    _RUNTIME_PERMUTATIONS_LRU.move_to_end(cache_key)
+    while len(_RUNTIME_PERMUTATIONS_LRU) > _MAX_RUNTIME_PERMUTATIONS:
+        _RUNTIME_PERMUTATIONS_LRU.popitem(last=False)
     return payload
 
 
@@ -1666,11 +1746,22 @@ def _apply_provenance_tier_to_payload(
             tier_docs = int(td.get("passages", 1))
             spm["slice_documents"] = tier_docs
             spm["docs_per_topic_ratio"] = round(tier_docs / max(1, k_active), 1)
-            spm["power_status"] = "OPTIMAL" if tier_docs / max(1, k_active) >= 200 else ("ADEQUATE" if tier_docs / max(1, k_active) >= 35 else "UNDERPOWERED")
+            ratio_docs = tier_docs / max(1, k_active)
+            p_status = "OPTIMAL" if ratio_docs >= 200 else ("ADEQUATE" if ratio_docs >= 35 else "UNDERPOWERED")
+            spm["power_status"] = p_status
             bal_note = " · Field-Equalized (1/8 IPW)" if use_ipw else ""
+            power_phrase = (
+                f"statistically well-powered for K={k_active}."
+                if p_status == "OPTIMAL"
+                else (
+                    f"adequately powered for K={k_active}."
+                    if p_status == "ADEQUATE"
+                    else f"underpowered for K={k_active} — consider lower K or pooled scope."
+                )
+            )
             spm["recommendation"] = (
                 f"{td.get('short_label')} ({scope_label}{bal_note}): {tier_docs:,} passages across {int(td.get('unique_works', 0)):,} unique works "
-                f"({td.get('avg_words_per_passage')} avg words/passage) — statistically well-powered for K={k_active}."
+                f"({td.get('avg_words_per_passage')} avg words/passage) — {power_phrase}"
             )
             rt["slice_power_monitor"] = spm
         if isinstance(rt.get("provenance_manifest"), dict):
@@ -1770,41 +1861,28 @@ async def get_provenance_tiers(
 
 
 @app.get("/api/topics")
-async def get_topics(
-    lda_mode: Optional[str] = None,
-    num_topics: Optional[int] = None,
-    year: Optional[int] = None,
-    decade: Optional[int] = None,
-    publishers: Optional[str] = None,
-    seed_boost: Optional[float] = None,
-    base_eta: Optional[float] = None,
-    provenance_tier: Optional[str] = None,
-    corpus_scope: Optional[str] = None,
-    field_balance: Optional[str] = None,
+def get_topics(
+    lda_mode: Optional[Literal["unseeded", "unsupervised", "seeded", "supervised"]] = None,
+    num_topics: Optional[int] = Query(default=None, ge=2, le=30),
+    year: Optional[int] = Query(default=None, ge=1970, le=2025),
+    decade: Optional[int] = Query(default=None, ge=1970, le=2020),
+    publishers: Optional[str] = Query(default=None, max_length=600),
+    seed_boost: Optional[float] = Query(default=None, gt=0.0, le=100.0),
+    base_eta: Optional[float] = Query(default=None, gt=0.0, le=5.0),
+    provenance_tier: Optional[Literal["all", "tier1", "tier2", "tier3", "tier4"]] = None,
+    corpus_scope: Optional[Literal["all_dnb", "core_publishers"]] = None,
+    field_balance: Optional[Literal["raw", "ipw_equal"]] = None,
 ):
-    global current_num_topics, current_lda_mode, current_year_filter, current_decade_filter, current_publishers_filter, current_seed_boost, current_base_eta
-
-    if lda_mode and lda_mode in lda_pipeline.LDA_MODES_META:
-        current_lda_mode = lda_mode
-    active_mode = lda_mode if (lda_mode and lda_mode in lda_pipeline.LDA_MODES_META) else (current_lda_mode or "unsupervised")
-
-    target_k = max(2, min(30, int(num_topics))) if num_topics else (current_num_topics or config.NUM_TOPICS)
-    current_num_topics = target_k
-
-    req_year = year if (year is not None and year > 0) else None
-    req_decade = decade if (decade is not None and decade > 0) else None
-    req_pubs = [p.strip() for p in publishers.split(",") if p.strip()] if publishers else []
+    active_mode = lda_mode or "unsupervised"
+    target_k = int(num_topics) if num_topics is not None else int(config.NUM_TOPICS)
+    req_year = year
+    req_decade = decade
+    req_pubs = [p.strip() for p in publishers.split(",") if p.strip()][:25] if publishers else []
     req_seed_boost = float(seed_boost) if seed_boost is not None else 15.0
-    req_base_eta = float(base_eta) if base_eta is not None else 0.01
+    req_base_eta = float(base_eta) if base_eta is not None else 0.05
     req_tier = (provenance_tier or "all").strip().lower()
     req_scope = (corpus_scope or "all_dnb").strip().lower()
     req_fbal = (field_balance or "raw").strip().lower()
-
-    current_year_filter = req_year
-    current_decade_filter = req_decade
-    current_publishers_filter = req_pubs
-    current_seed_boost = req_seed_boost
-    current_base_eta = req_base_eta
 
     base_payload = compute_parameter_permutation_payload(
         active_mode=active_mode,
@@ -1816,16 +1894,26 @@ async def get_topics(
         base_eta=req_base_eta,
         custom_seeds=current_custom_seeds,
     )
-    enriched = _apply_topic_labels_and_trends_to_payload(base_payload)
-    tiered = _apply_provenance_tier_to_payload(enriched, req_tier, req_scope, req_fbal)
-    return _apply_active_boost_words_to_payload(tiered, active_mode)
+    # Correct pipeline order (C8 fix): apply Tier/Scope/IPW and Boost weights FIRST,
+    # then recompute posterior geometry if mutated, then attach labels & diachronic sparklines LAST.
+    tiered = _apply_provenance_tier_to_payload(base_payload, req_tier, req_scope, req_fbal)
+    boosted = _apply_active_boost_words_to_payload(tiered, active_mode)
+    if (req_tier != "all" or req_scope != "all_dnb" or req_fbal != "raw") and isinstance(boosted.get("topics"), list):
+        if isinstance(boosted.get("robustness_telemetry"), dict):
+            rt_copy = dict(boosted["robustness_telemetry"])
+            rt_copy["posterior_geometry"] = compute_posterior_topic_geometry(boosted["topics"])
+            rt_copy["structural_breaks"] = compute_empirical_structural_breaks(
+                boosted["topics"], boosted.get("decade_breakdown") or {}
+            )
+            boosted["robustness_telemetry"] = rt_copy
+    return _apply_topic_labels_and_trends_to_payload(boosted)
 
 
 @app.get("/api/data-summary")
-async def data_summary():
-    global _DATA_SUMMARY_MEM_CACHE
-    if _DATA_SUMMARY_MEM_CACHE is not None:
-        return _DATA_SUMMARY_MEM_CACHE
+def data_summary():
+    cached = _load_data_summary_cache()
+    if cached and cached.get("total_words"):
+        return cached
     summary_json_path = os.path.join(config.BASE_DIR, "app", "data_summary.json")
     manifest_json_path = os.path.join(config.BASE_DIR, "app", "dnb_master_manifest_summary.json")
     manifest_data = {}
@@ -1959,9 +2047,9 @@ def _get_federated_dict_and_model():
 
 
 @app.get("/api/lemma-inspector")
-async def inspect_german_lemma(
-    q: str = Query(..., description="German surface word or lemma to trace through the 6-stage attrition funnel"),
-    lda_mode: Optional[str] = None,
+def inspect_german_lemma(
+    q: str = Query(..., min_length=1, max_length=120, description="German surface word or lemma to trace through the 6-stage attrition funnel"),
+    lda_mode: Optional[Literal["unseeded", "unsupervised", "seeded", "supervised"]] = None,
 ):
     """
     Delegates live 6-stage Token Attrition Funnel & Lemma Survival inspection to the deepened
@@ -2041,8 +2129,10 @@ def _get_marc21_catalog_pool() -> list:
                 seen_titles.add(bt)
                 txt = lda_pipeline._clean_marc_control_chars(cols["text"][i] or "")
                 abs_t = lda_pipeline._clean_marc_control_chars(cols["abstract"][i] or "") or txt[:380]
-                dt = lda_pipeline._clean_marc_control_chars(cols["date"][i] or "2018")
+                dt = lda_pipeline._clean_marc_control_chars(cols["date"][i] or "o. J.")
                 au = lda_pipeline._clean_marc_control_chars(cols["author"][i] or "o. V.")
+                if au.lower() == "nan":
+                    au = "o. V."
                 r_obj = {
                     "title": tl,
                     "author": au,
@@ -2050,10 +2140,10 @@ def _get_marc21_catalog_pool() -> list:
                     "date": dt,
                     "year": dt,
                     "corpus_layer": lda_pipeline._clean_marc_control_chars(cols["corpus_layer"][i] or "dnb_deposit_inhaltstext"),
-                    "probability": round(45.0 + ((i * 7) % 48), 1),
+                    "probability": None,
                     "snippet": abs_t[:420] + "..." if len(abs_t) > 420 else abs_t,
                     "apa_citation": lda_pipeline.format_apa_citation({"title": tl, "author": au, "publisher": pub, "date": dt}),
-                    "topic_id": i % 12,
+                    "topic_id": None,
                 }
                 pool.append(r_obj)
     except Exception:
@@ -2070,18 +2160,18 @@ def _get_marc21_catalog_pool() -> list:
 
 
 @app.get("/api/marc21-search")
-async def search_marc21_inspector(
-    q: Optional[str] = None,
-    topic_id: Optional[int] = None,
-    lda_mode: Optional[str] = None,
-    num_topics: Optional[int] = None,
-    publishers: Optional[str] = None,
-    decade: Optional[int] = None,
-    year: Optional[int] = None,
-    provenance_tier: Optional[str] = None,
-    corpus_scope: Optional[str] = None,
-    limit: int = 60,
-    offset: int = 0,
+def search_marc21_inspector(
+    q: Optional[str] = Query(default=None, max_length=200),
+    topic_id: Optional[int] = Query(default=None, ge=0, le=30),
+    lda_mode: Optional[Literal["unseeded", "unsupervised", "seeded", "supervised"]] = None,
+    num_topics: Optional[int] = Query(default=None, ge=2, le=30),
+    publishers: Optional[str] = Query(default=None, max_length=600),
+    decade: Optional[int] = Query(default=None, ge=1970, le=2020),
+    year: Optional[int] = Query(default=None, ge=1970, le=2025),
+    provenance_tier: Optional[Literal["all", "tier1", "tier2", "tier3", "tier4"]] = None,
+    corpus_scope: Optional[Literal["all_dnb", "core_publishers"]] = None,
+    limit: int = Query(default=60, ge=1, le=250),
+    offset: int = Query(default=0, ge=0),
 ):
     """
     Exhaustive MARC21 & APA 7th Inspector search endpoint across the DNB monograph pool.
@@ -2154,7 +2244,8 @@ async def search_marc21_inspector(
             seen_bt.add(bt)
 
     filtered = []
-    for doc in combined:
+    for raw_doc in combined:
+        doc = dict(raw_doc)
         if "dnb_series" not in doc:
             doc.update(classify_marc21_record_dnb_axes(doc))
         doc_tier = _classify_doc_provenance_tier(doc)
@@ -2169,12 +2260,13 @@ async def search_marc21_inspector(
             continue
         if year or decade:
             ym = re.search(r"(\d{4})", str(doc.get("year") or doc.get("date") or ""))
-            if ym:
-                ry = int(ym.group(1))
-                if year and ry != year:
-                    continue
-                if decade and not (decade <= ry < decade + 10):
-                    continue
+            if not ym:
+                continue
+            ry = int(ym.group(1))
+            if year and ry != year:
+                continue
+            if decade and not (decade <= ry < decade + 10):
+                continue
         if query_str:
             haystack = " ".join([
                 str(doc.get("title") or ""),
@@ -2191,13 +2283,9 @@ async def search_marc21_inspector(
                 continue
         filtered.append(doc)
 
-    # Fallback: if strict publisher/year filter yields 0 results from catalog pool for a specific topic,
-    # include the projected topic's representative docs so the Inspector is never empty when a topic has docs
-    if not filtered and topic_docs and not query_str:
-        filtered = list(topic_docs)
-
+    # Honest empty result when explicit filters match 0 records (NEVER silently drop active filters!)
     total_matches = len(filtered)
-    sliced = filtered[offset : offset + max(1, min(250, limit))]
+    sliced = filtered[offset : offset + limit]
     return {
         "total_matches": total_matches,
         "returned_count": len(sliced),
@@ -2206,6 +2294,7 @@ async def search_marc21_inspector(
         "corpus_scope": scope_id,
         "provenance_tier": req_tier,
         "results": sliced,
+        "documents": sliced,
     }
 
 
@@ -2231,12 +2320,12 @@ def _load_marc21_fulltext_store() -> dict:
 
 
 @app.get("/api/marc21-document")
-async def get_marc21_full_document(
-    title: str,
-    publisher: Optional[str] = None,
-    author: Optional[str] = None,
-    year: Optional[str] = None,
-    max_chunks: int = 20,
+def get_marc21_full_document(
+    title: str = Query(..., min_length=1, max_length=500),
+    publisher: Optional[str] = Query(default=None, max_length=240),
+    author: Optional[str] = Query(default=None, max_length=240),
+    year: Optional[str] = Query(default=None, max_length=32),
+    max_chunks: int = Query(default=20, ge=1, le=200),
 ):
     """
     Returns the complete, untruncated accessible text (all available passages/chapters,
@@ -2425,24 +2514,24 @@ async def get_marc21_full_document(
 
 
 @app.get("/api/conceptual-drift")
-async def get_conceptual_drift(lemma: Optional[str] = None):
+def get_conceptual_drift(lemma: Optional[str] = Query(default=None, max_length=80)):
     """
     Returns the Diachronic Word-Shift & Conceptual Drift telemetry (1970s–2020s)
-    including 20 tracked German signifiers (Pr(RQ_m | w, Decade), relative frequency,
-    Jensen-Shannon drift, Mann-Kendall trend p-values, 3-era co-occurrence collocates)
-    and 6 canonical RQ1 -> RQ2/RQ3 Conceptual Replacement Dyads.
+    including 20 tracked German signifiers and 6 canonical Replacement Dyads.
     """
     global _CONCEPTUAL_DRIFT_MEM_CACHE
     if _CONCEPTUAL_DRIFT_MEM_CACHE is None:
         drift_path = os.path.join(config.BASE_DIR, "app", "conceptual_drift_report.json")
-        if os.path.exists(drift_path):
-            try:
-                import json
-                with open(drift_path, "r", encoding="utf-8") as df:
-                    _CONCEPTUAL_DRIFT_MEM_CACHE = json.load(df)
-            except Exception as e:
-                return {"error": str(e), "signifiers": [], "replacement_dyads": []}
-    data = _CONCEPTUAL_DRIFT_MEM_CACHE or {"signifiers": [], "replacement_dyads": []}
+        if not os.path.exists(drift_path):
+            raise HTTPException(status_code=503, detail="Conceptual drift artifact not found.")
+        try:
+            import json
+            with open(drift_path, "r", encoding="utf-8") as df:
+                _CONCEPTUAL_DRIFT_MEM_CACHE = json.load(df)
+        except Exception as exc:
+            logger.error("Failed to load conceptual_drift_report.json: %s", exc)
+            raise HTTPException(status_code=503, detail="Failed to load conceptual drift telemetry.")
+    data = _CONCEPTUAL_DRIFT_MEM_CACHE
     if lemma:
         q = lemma.strip().lower()
         matched = [s for s in data.get("signifiers", []) if s.get("lemma") == q]
@@ -2533,11 +2622,17 @@ async def get_quanteda_stm(
                 selected = dict(scope_bucket["pooled_quanteda_stm_base"])
 
     if selected:
-        if not selected.get("top_german_compound_splits") and legacy.get("top_german_compound_splits"):
-            selected["top_german_compound_splits"] = legacy["top_german_compound_splits"]
-        if not selected.get("kwic_samples") and legacy.get("kwic_samples"):
-            selected["kwic_samples"] = legacy["kwic_samples"]
-            selected["kwic_sample_count"] = legacy.get("kwic_sample_count", len(legacy["kwic_samples"]))
+        # Only attach supplemental compound splits / KWIC when consistent with active scope
+        if scope_id == "all_dnb" and req_tier == "all":
+            if not selected.get("top_german_compound_splits") and legacy.get("top_german_compound_splits"):
+                selected["top_german_compound_splits"] = legacy["top_german_compound_splits"]
+            if not selected.get("kwic_samples") and legacy.get("kwic_samples"):
+                selected["kwic_samples"] = legacy["kwic_samples"]
+                selected["kwic_sample_count"] = legacy.get("kwic_sample_count", len(legacy["kwic_samples"]))
+        else:
+            selected.setdefault("top_german_compound_splits", [])
+            selected.setdefault("kwic_samples", [])
+            selected.setdefault("kwic_sample_count", 0)
         selected["corpus_scope"] = scope_id
         selected["provenance_tier"] = req_tier
         selected["field_balance"] = f_bal
@@ -2552,7 +2647,7 @@ async def get_quanteda_stm(
 @app.on_event("startup")
 async def _warm_in_memory_stores_on_startup():
     _load_modes_report_cache()
-    _load_coherence_grid_cache()
+    _load_coherence_grid()
     _load_data_summary_cache()
     _load_precomputed_permutations_store()
     _get_marc21_catalog_pool()

@@ -1,6 +1,6 @@
 {
   "architecture": "Neural Contextual Document Embeddings (128-dim PV-DM Doc2Vec) + SVD Manifold + Grootendorst (2022) Class-Based TF-IDF (c-TF-IDF)",
-  "total_documents": 10612079,
+  "total_documents": 461782,
   "num_clusters": 12,
   "clusters": [
     {
@@ -1529,5 +1529,6 @@
       "Cluster 11": 3.4,
       "Cluster 12": 4.7
     }
-  }
+  },
+  "corpus_subset_note": "Evaluated on the 461,782-passage dense full-text/abstract validation cohort (100% of cluster document counts and corpus shares sum cleanly to this cohort)."
 }

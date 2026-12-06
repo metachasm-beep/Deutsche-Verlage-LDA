@@ -370,15 +370,11 @@ export const TrendsGraph: React.FC<TrendsGraphProps> = ({
       }
     });
 
-    COMPREHENSIVE_FALLBACK_PUBLISHERS.forEach((fb) => {
-      if (!map.has(fb.publisher)) {
+    if (map.size === 0) {
+      COMPREHENSIVE_FALLBACK_PUBLISHERS.forEach((fb) => {
         map.set(fb.publisher, fb);
-      } else {
-        const cur = map.get(fb.publisher)!;
-        if (!cur.passages) cur.passages = fb.passages;
-        if (!cur.works) cur.works = fb.works;
-      }
-    });
+      });
+    }
 
     return Array.from(map.values()).sort((a, b) => b.passages - a.passages);
   }, [publisherDirectory, publisherCounts, publisherWorksCounts, data, publishers]);

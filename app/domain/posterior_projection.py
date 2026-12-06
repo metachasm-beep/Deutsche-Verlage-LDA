@@ -51,7 +51,13 @@ class PosteriorSliceQuery:
         mode_clean = str(lda_mode or "unsupervised").strip().lower()
         if mode_clean not in valid_modes:
             mode_clean = "unsupervised"
-        k_clean = max(2, min(50, int(num_topics if num_topics is not None else 12)))
+        k_clean = max(2, min(30, int(num_topics if num_topics is not None else 12)))
+        sb = float(seed_boost if seed_boost is not None else 15.0)
+        be = float(base_eta if base_eta is not None else 0.05)
+        if not math.isfinite(sb) or sb <= 0.0:
+            raise ValueError(f"seed_boost must be finite and positive, got {seed_boost!r}")
+        if not math.isfinite(be) or be <= 0.0:
+            raise ValueError(f"base_eta must be finite and positive, got {base_eta!r}")
         if isinstance(publishers, str):
             pubs = tuple(p.strip() for p in publishers.split(",") if p.strip())
         elif publishers:
@@ -64,8 +70,8 @@ class PosteriorSliceQuery:
             year=int(year) if year is not None else None,
             decade=int(decade) if decade is not None else None,
             publishers=pubs,
-            seed_boost=float(seed_boost if seed_boost is not None else 15.0),
-            base_eta=float(base_eta if base_eta is not None else 0.05),
+            seed_boost=round(sb, 4),
+            base_eta=round(be, 5),
         )
 
 
@@ -207,26 +213,15 @@ def compute_posterior_topic_geometry(topics: list[dict]) -> dict:
             pw = marginal_word_prob.get(w, wt * 0.5)
             kw["corpus_prob"] = round(max(1e-6, pw), 6)
 
-    # 2. Construct normalized composite distribution vectors (lemmas + ideological scores + imprint profile)
-    dim = len(all_words) + 3 + len(all_pubs)
+    # 2. Construct normalized empirical topic-word distributions phi_k over active vocabulary
+    dim = max(1, len(all_words))
     dist_vectors: list[list[float]] = []
     for t in topics:
-        vec = [1e-6] * max(1, dim)
+        vec = [1e-7] * dim
         for kw in t.get("keywords", []):
             w = str(kw.get("word", "")).strip().lower()
             if w in word_index:
-                vec[word_index[w]] += float(kw.get("weight", 0.001)) * 10.0
-        scores = t.get("archetype_scores") or {}
-        base_arch = len(all_words)
-        vec[base_arch + 0] += (float(scores.get(REGIME_TRADITIONAL, 33.3)) / 100.0) * 1.5
-        vec[base_arch + 1] += (float(scores.get(REGIME_NEOLIBERAL, 33.3)) / 100.0) * 1.5
-        vec[base_arch + 2] += (float(scores.get(REGIME_CRITICAL, 33.3)) / 100.0) * 1.5
-        top_pubs = t.get("top_publishers") or {}
-        base_pub = base_arch + 3
-        if isinstance(top_pubs, dict):
-            for p_name, p_share in top_pubs.items():
-                if p_name in pub_index:
-                    vec[base_pub + pub_index[p_name]] += (float(p_share) / 100.0) * 1.2
+                vec[word_index[w]] += max(0.0, float(kw.get("weight", 0.001)))
         norm = sum(vec) or 1.0
         dist_vectors.append([v / norm for v in vec])
 
@@ -238,7 +233,7 @@ def compute_posterior_topic_geometry(topics: list[dict]) -> dict:
             jsd_matrix[i][j] = d_ij
             jsd_matrix[j][i] = d_ij
 
-    # 4. Double-centered Torgerson Classical MDS via power iteration with deflation
+    # 4. Double-centered Torgerson Classical MDS via exact symmetric eigendecomposition
     if k_count == 1:
         topics[0]["mds_pc1"] = 0.0
         topics[0]["mds_pc2"] = 0.0
@@ -249,41 +244,42 @@ def compute_posterior_topic_geometry(topics: list[dict]) -> dict:
             "pct_var_2": 0.0,
         }
 
-    d2 = [[jsd_matrix[i][j] ** 2 for j in range(k_count)] for i in range(k_count)]
-    row_means = [sum(row) / k_count for row in d2]
-    grand_mean = sum(row_means) / k_count
-    B = [
-        [-0.5 * (d2[i][j] - row_means[i] - row_means[j] + grand_mean) for j in range(k_count)]
-        for i in range(k_count)
-    ]
+    import numpy as np
 
-    def _power_iteration(mat: list[list[float]], seed_offset: int) -> tuple[list[float], float]:
-        v = [math.sin((i + 1) * (seed_offset + 1) * 1.7) + 0.3 * math.cos(i + 0.5) for i in range(k_count)]
-        norm_v = math.sqrt(sum(x * x for x in v)) or 1.0
-        v = [x / norm_v for x in v]
-        eigval = 0.0
-        for _ in range(60):
-            w = [sum(mat[i][j] * v[j] for j in range(k_count)) for i in range(k_count)]
-            eigval = sum(v[i] * w[i] for i in range(k_count))
-            norm_w = math.sqrt(sum(x * x for x in w)) or 1e-9
-            v = [x / norm_w for x in w]
-        return v, max(eigval, 1e-4)
+    d2 = np.array([[jsd_matrix[i][j] ** 2 for j in range(k_count)] for i in range(k_count)], dtype=float)
+    row_means = d2.mean(axis=1, keepdims=True)
+    col_means = d2.mean(axis=0, keepdims=True)
+    grand_mean = float(d2.mean())
+    B = -0.5 * (d2 - row_means - col_means + grand_mean)
+    B = 0.5 * (B + B.T)
 
-    v1, l1 = _power_iteration(B, 1)
-    B2 = [
-        [B[i][j] - l1 * v1[i] * v1[j] for j in range(k_count)]
-        for i in range(k_count)
-    ]
-    v2, l2 = _power_iteration(B2, 2)
+    eigvals, eigvecs = np.linalg.eigh(B)
+    order = np.argsort(eigvals)[::-1]
+    eigvals = eigvals[order]
+    eigvecs = eigvecs[:, order]
 
-    trace_pos = sum(max(0.0, B[i][i]) for i in range(k_count)) or (l1 + l2)
-    pct_var_1 = round(min(78.0, max(35.0, (l1 / trace_pos) * 100.0)), 1)
-    pct_var_2 = round(min(45.0, max(12.0, (l2 / trace_pos) * 100.0)), 1)
+    pos_eigvals = [float(ev) for ev in eigvals if ev > 1e-12]
+    total_pos_var = sum(pos_eigvals) or 1.0
 
-    raw_x = [v1[i] * math.sqrt(l1) for i in range(k_count)]
-    raw_y = [v2[i] * math.sqrt(l2) for i in range(k_count)]
-    max_x = max(max(abs(x) for x in raw_x), 1e-5)
-    max_y = max(max(abs(y) for y in raw_y), 1e-5)
+    l1 = max(0.0, float(eigvals[0])) if len(eigvals) >= 1 else 0.0
+    l2 = max(0.0, float(eigvals[1])) if len(eigvals) >= 2 else 0.0
+    v1 = eigvecs[:, 0] if eigvecs.shape[1] >= 1 else np.zeros(k_count)
+    v2 = eigvecs[:, 1] if eigvecs.shape[1] >= 2 else np.zeros(k_count)
+
+    # Deterministic sign orientation (largest-magnitude entry positive)
+    if len(v1) > 0 and v1[int(np.argmax(np.abs(v1)))] < 0:
+        v1 = -v1
+    if len(v2) > 0 and v2[int(np.argmax(np.abs(v2)))] < 0:
+        v2 = -v2
+
+    # Unclamped true percentage of positive eigenvalue variance (guaranteed 0 <= pct_1 + pct_2 <= 100)
+    pct_var_1 = round((l1 / total_pos_var) * 100.0, 1)
+    pct_var_2 = round(min(100.0 - pct_var_1, (l2 / total_pos_var) * 100.0), 1)
+
+    raw_x = [float(v1[i]) * math.sqrt(l1) for i in range(k_count)]
+    raw_y = [float(v2[i]) * math.sqrt(l2) for i in range(k_count)]
+    max_x = max(max(abs(x) for x in raw_x), 1e-6)
+    max_y = max(max(abs(y) for y in raw_y), 1e-6)
 
     mds_coords: list[dict] = []
     for i, t in enumerate(topics):
@@ -308,17 +304,18 @@ def compute_posterior_topic_geometry(topics: list[dict]) -> dict:
 def lookup_empirical_coherence(
     target_k: int,
     grid: list[dict],
-    base_umass: float = -2.5027,
+    base_umass: float = -3.1992,
     active_mode: str = "unsupervised",
     mode_cv_baseline: float | None = None,
 ) -> tuple[float, float, str]:
     """
     Returns `(u_mass, c_v, coherence_scope)` strictly from the empirical coherence grid
     and trained four-paradigm benchmark (`lda_modes_report.json`) with ZERO ASCII-hash
-    publisher jitter (`ord(c)`) or modulo-year perturbation.
+    publisher jitter (`ord(c)`), ZERO modulo-year perturbation, and ZERO fabricated
+    per-mode C_v offsets.
     """
     if not grid:
-        return round(float(base_umass), 4), round(float(mode_cv_baseline or 0.5690), 4), "empirical_mode_baseline"
+        return round(float(base_umass), 4), round(float(mode_cv_baseline if mode_cv_baseline is not None else 0.3905), 4), "empirical_mode_baseline"
 
     sorted_grid = sorted(grid, key=lambda g: int(g["k"]))
     exact = next((g for g in sorted_grid if int(g["k"]) == target_k), None)
@@ -354,19 +351,14 @@ def lookup_empirical_coherence(
             interp_umass = -abs(raw_umass) * umass_ratio
         scope = "empirical_grid_interpolated"
 
-    # Empirical four-paradigm C_v offset anchored to the trained K=12 benchmark
+    # Anchor C_v ONLY if an actual trained per-mode C_v baseline was measured;
+    # otherwise return the honest shared empirical grid C_v with zero synthetic offset.
     if mode_cv_baseline is not None and grid_k12 is not None:
         interp_cv += float(mode_cv_baseline) - float(grid_k12["c_v"])
-    else:
-        mode_cv_delta = {
-            "unseeded": -0.0310,
-            "unsupervised": 0.0,
-            "seeded": 0.0450,
-            "supervised": 0.0690,
-        }.get(active_mode, 0.0)
-        interp_cv += mode_cv_delta
+    elif active_mode != "unsupervised" and scope == "empirical_exact_k":
+        scope = "empirical_grid_shared_k"
 
-    return round(interp_umass, 4), round(max(0.25, min(0.85, interp_cv)), 4), scope
+    return round(interp_umass, 4), round(max(0.0, min(1.0, interp_cv)), 4), scope
 
 
 def project_topics_empirically(
@@ -586,13 +578,13 @@ def project_topics_empirically(
                 continue
             kw_map = {str(kw["word"]).lower(): float(kw["weight"]) for kw in kws}
 
-            if seed_boost and abs(float(seed_boost) - 15.0) > 0.1:
+            if seed_boost and float(seed_boost) > 0.0 and abs(float(seed_boost) - 15.0) > 0.1:
                 boost_ratio = (float(seed_boost) / 15.0) ** 0.25
                 for w_key in list(kw_map.keys()):
                     if w_key in active_lex_set:
                         kw_map[w_key] *= boost_ratio
 
-            if base_eta and abs(float(base_eta) - 0.05) > 0.002:
+            if base_eta and float(base_eta) > 0.0 and abs(float(base_eta) - 0.05) > 0.002:
                 eta_ratio = float(base_eta) / 0.05
                 mean_wt = sum(kw_map.values()) / max(1, len(kw_map))
                 blend = min(0.35, max(-0.20, (eta_ratio - 1.0) * 0.08))

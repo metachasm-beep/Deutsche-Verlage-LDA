@@ -104,69 +104,6 @@ interface ProvenanceTierExplorerProps {
   isLoading?: boolean;
 }
 
-const FALLBACK_TIERS: ProvenanceTierSummaryItem[] = [
-  {
-    id: 'tier1',
-    short_label: 'Tier 1 · Full-Text Books',
-    label: 'Tier 1: Verified Complete Full-Text Books & Dissertations',
-    description:
-      'Multi-chapter ~1,000-word book windows: 22,879 DNB /34 OA monographs, 4,289 HTRC § 60d print books, & 238 Cloud/GBV/IA OA books.',
-    unique_works: 27354,
-    passages: 542653,
-    total_words: 533771683,
-    avg_words_per_passage: 983.6,
-    word_share_pct: 59.69,
-    secular_documents: 302000,
-    confessional_documents: 240653,
-    regime_shares: { Traditional: 34.8, Neoliberal: 27.6, Critical: 37.6 },
-  },
-  {
-    id: 'tier2',
-    short_label: 'Tier 2 · Digitized TOCs',
-    label: 'Tier 2: Digitized Tables of Contents & Excerpts (/04 & GBV)',
-    description:
-      'OCR-extracted multi-page Tables of Contents (Inhaltsverzeichnisse) and reading samples from d-nb.info /04, GBV K10plus, & DNBLab.',
-    unique_works: 162963,
-    passages: 165695,
-    total_words: 66355839,
-    avg_words_per_passage: 400.5,
-    word_share_pct: 7.42,
-    secular_documents: 96500,
-    confessional_documents: 69195,
-    regime_shares: { Traditional: 36.1, Neoliberal: 28.4, Critical: 35.5 },
-  },
-  {
-    id: 'tier3',
-    short_label: 'Tier 3 · Blurbs (≥100w)',
-    label: 'Tier 3: Substantive Publisher Blurbs & Abstracts (≥100 words)',
-    description:
-      'Substantive deposit.dnb.de Inhaltstexte, DNBLab Klappentexte, MARC 520 summaries, and OpenAlex scholarly abstracts (≥100 words).',
-    unique_works: 332417,
-    passages: 332661,
-    total_words: 62869173,
-    avg_words_per_passage: 189.0,
-    word_share_pct: 7.03,
-    secular_documents: 215000,
-    confessional_documents: 117661,
-    regime_shares: { Traditional: 29.8, Neoliberal: 38.4, Critical: 31.8 },
-  },
-  {
-    id: 'tier4',
-    short_label: 'Tier 4 · MARC21 Metadata',
-    label: 'Tier 4: Population-Scale DNB MARC21 Bibliographic Backbone (<100w)',
-    description:
-      'Titles, subtitles (Gattungsuntertitel), imprints, years, & GND/DDC headings across print-only Reihen A/B/H and DRM-locked Reihe O.',
-    unique_works: 9533015,
-    passages: 9571061,
-    total_words: 231187994,
-    avg_words_per_passage: 24.2,
-    word_share_pct: 25.85,
-    secular_documents: 5842000,
-    confessional_documents: 3729061,
-    regime_shares: { Traditional: 31.4, Neoliberal: 34.2, Critical: 34.4 },
-  },
-];
-
 const TIER_VISUALS: Record<
   'tier1' | 'tier2' | 'tier3' | 'tier4',
   {
@@ -221,9 +158,15 @@ export const ProvenanceTierExplorer: React.FC<ProvenanceTierExplorerProps> = ({
   const [showNoiseAudit, setShowNoiseAudit] = useState(false);
   const [showFieldMatrix, setShowFieldMatrix] = useState(false);
 
-  const tierList: ProvenanceTierSummaryItem[] = (['tier1', 'tier2', 'tier3', 'tier4'] as const).map(
-    (tk, idx) => (tiersReport?.tiers?.[tk] as ProvenanceTierSummaryItem) || FALLBACK_TIERS[idx]
+  const hasLiveTiers = Boolean(
+    tiersReport?.tiers &&
+      (['tier1', 'tier2', 'tier3', 'tier4'] as const).every((tk) => Boolean(tiersReport.tiers[tk]))
   );
+  const tierList: ProvenanceTierSummaryItem[] = hasLiveTiers
+    ? (['tier1', 'tier2', 'tier3', 'tier4'] as const).map(
+        (tk) => tiersReport!.tiers[tk] as ProvenanceTierSummaryItem
+      )
+    : [];
 
   const convergence = tiersReport?.cross_tier_convergence || {};
   const fieldDefs = tiersReport?.field_definitions || [];
@@ -239,6 +182,24 @@ export const ProvenanceTierExplorer: React.FC<ProvenanceTierExplorerProps> = ({
 
   const formatCompact = (n: number) =>
     n >= 1_000_000 ? `${(n / 1e6).toFixed(2)}M` : n >= 1_000 ? `${(n / 1e3).toFixed(1)}k` : n.toLocaleString();
+
+  if (!hasLiveTiers) {
+    return (
+      <div className="archival-panel rounded-xl p-5 border border-emerald-500/25 space-y-2">
+        <div className="flex items-center gap-2 font-mono text-xs text-emerald-300">
+          <Layers className="w-4 h-4 animate-pulse" />
+          <span>
+            {isLoading
+              ? 'Loading audited 127-shard 4-Tier Provenance & 8-Field IPW matrix...'
+              : 'Audited 4-Tier Provenance telemetry is awaiting backend response (/api/provenance-tiers).'}
+          </span>
+        </div>
+        <p className="font-mono text-[11px] text-parchment-300">
+          Placeholder distributions are intentionally suppressed so only empirically verified 127-shard counts are rendered.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="archival-panel rounded-xl p-4 sm:p-5 border border-emerald-500/25 space-y-3.5">

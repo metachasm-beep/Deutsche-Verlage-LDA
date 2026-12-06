@@ -48,6 +48,8 @@ def _intern_cache_objects(cache: dict) -> dict:
         return json_pool[sig]
 
     for key, payload in cache.items():
+        payload["precomputed"] = True
+        payload["cache_hit"] = True
         payload["lda_mode_meta"] = intern_by_json(payload.get("lda_mode_meta"))
         payload["modes_comparison"] = intern_by_json(payload.get("modes_comparison"))
         payload["slda_diagnostics"] = intern_by_json(payload.get("slda_diagnostics"))
@@ -220,7 +222,7 @@ def build_all_permutations():
             "decades": decades,
             "years_range": [1970, 2025],
             "canonical_publishers_count": len(publishers),
-            "seed_boost_grid": seed_boosts,
+            "seed_boost_grid": sorted(set(seed_boosts + [15.0])),
             "base_eta_grid": base_etas,
         },
         "sample_keys": list(cache.keys())[:25],

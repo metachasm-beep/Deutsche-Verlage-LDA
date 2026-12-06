@@ -303,9 +303,11 @@ def compute_ipw_field_weights(
     clip_max: float = 5.00,
 ) -> Dict[str, float]:
     """
-    Computes clipped Inverse Probability Weights (IPW) giving every active canonical
-    macro-field an equal 1/F target share (e.g. 12.5% each across 8 fields), normalized
-    so the weighted sum equals the total classified count.
+    Computes strictly bounded Inverse Probability Weights (IPW) giving every active canonical
+    macro-field an equal 1/F target share (e.g. 12.5% each across 8 fields), iteratively
+    projected so BOTH constraints hold simultaneously:
+      1. Every active field weight lies strictly within `[clip_min, clip_max]`.
+      2. The passage-weighted mean weight equals `1.0` (where feasible within `[clip_min, clip_max]`).
     """
     active_fields = [f for f in CANONICAL_FIELD_IDS if int(field_counts.get(f, 0)) > 0]
     if not active_fields:
@@ -313,19 +315,39 @@ def compute_ipw_field_weights(
 
     total_classified = float(sum(int(field_counts.get(f, 0)) for f in active_fields))
     target_share = 1.0 / float(len(active_fields))
-    raw_weights: Dict[str, float] = {}
+    weights: Dict[str, float] = {}
     for f in CANONICAL_FIELD_IDS:
         cnt = int(field_counts.get(f, 0))
         if cnt <= 0:
-            raw_weights[f] = 0.0
+            weights[f] = 0.0
         else:
             obs_share = cnt / total_classified
-            raw_weights[f] = max(clip_min, min(clip_max, target_share / obs_share))
+            weights[f] = max(clip_min, min(clip_max, target_share / obs_share))
 
-    # Normalize so mean weight over classified docs == 1.0
-    w_sum = sum(raw_weights[f] * int(field_counts.get(f, 0)) for f in active_fields) or 1.0
-    norm_factor = total_classified / w_sum
+    # Iterative water-filling projection: redistribute mass onto free (unclipped) fields
+    # so weighted mean == 1.0 WITHOUT ever violating [clip_min, clip_max].
+    for _ in range(25):
+        w_sum = sum(weights[f] * int(field_counts.get(f, 0)) for f in active_fields)
+        if abs(w_sum - total_classified) <= 1e-6 * total_classified:
+            break
+        if w_sum < total_classified:
+            free = [f for f in active_fields if weights[f] < clip_max - 1e-9]
+        else:
+            free = [f for f in active_fields if weights[f] > clip_min + 1e-9]
+        if not free:
+            break
+        fixed_mass = sum(
+            weights[f] * int(field_counts.get(f, 0))
+            for f in active_fields
+            if f not in free
+        )
+        free_mass = sum(weights[f] * int(field_counts.get(f, 0)) for f in free) or 1.0
+        target_free_mass = max(0.0, total_classified - fixed_mass)
+        scale = target_free_mass / free_mass
+        for f in free:
+            weights[f] = max(clip_min, min(clip_max, weights[f] * scale))
+
     return {
-        f: round(raw_weights[f] * norm_factor, 4) if raw_weights[f] > 0 else 0.0
+        f: round(max(clip_min, min(clip_max, weights[f])), 4) if weights[f] > 0 else 0.0
         for f in CANONICAL_FIELD_IDS
     }

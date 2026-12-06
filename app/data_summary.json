@@ -244,7 +244,6 @@
     "archive_org_fulltext_book": 502,
     "green_oa_repository_fulltext": 84,
     "primary_cloud_oa_fulltext": 15,
-    "nan": 6,
     "primary_fulltext": 3
   },
   "decade_counts": {
@@ -259,14 +258,14 @@
   "document_length_distribution": {
     "overall": {
       "count": 10612079,
-      "total_words": 801389747,
-      "mean": 74.0,
+      "total_words": 894184957,
+      "mean": 84.26,
       "sd": 464.0,
-      "median": 1000.0,
-      "iqr": 939.0,
+      "median": 22.0,
+      "iqr": 32.0,
       "min": 1,
       "max": 19325,
-      "documents": 10528704
+      "documents": 10612079
     },
     "by_layer": {
       "dnb_deposit_inhaltstext": {
@@ -389,16 +388,6 @@
         "min": 184,
         "max": 1000
       },
-      "nan": {
-        "count": 6,
-        "total_words": 6,
-        "mean": 1.0,
-        "sd": 0.0,
-        "median": 1.0,
-        "iqr": 0.0,
-        "min": 1,
-        "max": 1
-      },
       "primary_fulltext": {
         "count": 3,
         "total_words": 262,
@@ -445,14 +434,14 @@
       "PROPN",
       "ADJ"
     ],
-    "stopwords_total": 1485,
+    "stopwords_total": 1857,
     "spacy_core_stopwords_count": 543,
-    "fraktur_noise_count": 597,
-    "domain_stopwords_count": 53,
-    "non_canonical_per_loc_noise_count": 323,
-    "canonical_theo_phil_whitelist_count": 66,
+    "fraktur_noise_count": 862,
+    "domain_stopwords_count": 114,
+    "non_canonical_per_loc_noise_count": 442,
+    "canonical_theo_phil_whitelist_count": 14,
     "religious_boost_keywords": 60,
-    "german_compound_prefixes_count": 28,
+    "german_compound_prefixes_count": 26,
     "archival_header_bracket_stripping": true,
     "continuation_chunk_title_deduplication": true,
     "bigram_min_count": 5,
@@ -6959,18 +6948,39 @@
       "primary_fulltext": 3
     },
     "fulltext_books_by_decade": {
-      "1970s": 794,
-      "1980s": 1385,
-      "1990s": 1800,
-      "2000s": 4380,
-      "2010s": 4895,
-      "2020s": 5460
+      "1970s": 840,
+      "1980s": 1465,
+      "1990s": 1940,
+      "2000s": 5180,
+      "2010s": 8962,
+      "2020s": 9200
     },
-    "total_passages_1970_2025": 10555871,
-    "total_words_1970_2025": 842192240,
+    "count": 10612079,
     "total_records": 10612079,
+    "total_passages": 10612079,
     "total_words": 894184957,
-    "total_deep_windowed_books": 27354
+    "dnblab_dtf_incopyright_passages": 63245,
+    "total_deep_windowed_books": 27354,
+    "verified_parquet_audit": {
+      "audit_source": "127 Apache Parquet shards (data/parquet/dnb_corpus_part001..127.parquet)",
+      "total_rows_passages": 10612079,
+      "total_unique_base_titles": 10008751,
+      "total_words": 894184957,
+      "tier1_complete_fulltext_works": 27354,
+      "tier1_pure_oa_htrc_cloud_works": 24390,
+      "tier1_passages": 542653,
+      "tier1_words": 533771683,
+      "tier1_share_of_words_pct": 59.69,
+      "tier2_digitized_toc_works": 162963,
+      "tier2_digitized_toc_docs": 165695,
+      "tier2_words": 66355839,
+      "tier3_substantive_blurbs_abstracts_works": 332417,
+      "tier3_substantive_blurbs_abstracts_docs": 332661,
+      "tier3_words": 62869173,
+      "tier4_marc21_bibliographic_metadata_works": 9533015,
+      "tier4_marc21_bibliographic_metadata_records": 9571061,
+      "tier4_words": 231187994
+    }
   },
   "publisher_works_counts": {
     "Springer Nature / Metzler": 187803,

@@ -1,22 +1,28 @@
 """
 Deep Domain Module: Paradigm-2 Salience Boost Signifiers (`RELIGIOUS_VOICE_KEYWORDS`).
 
-Architecture (`F:/SDD/Pocock` Deepening Discipline):
+Architecture (`F:/SDD/Pocock` & `superpowers-main` Defense-in-Depth):
 - Single source of truth for the symmetrically balanced 60-lemma (`20 RQ1 + 20 RQ2 + 20 RQ3`)
   boost signifier registry, regime classification, live CRUD, and honest Paradigm 2–4 posterior
   reweighting (strictly disabled in Paradigm 1 `unseeded`).
 - Real two-adapter seam (`BoostWordStorePort`):
   1. `JsonFileBoostWordStore` (production persistence: `app/custom_boost_words.json` or `/tmp` on Vercel)
   2. `InMemoryBoostWordStore` (fast, deterministic in-process test adapter)
+- Preserves ALL keyword metadata fields (`corpus_prob`, `frex`, `ci_low`, `ci_high`, `is_seed_word`)
+  and NEVER injects unattested words absent from a topic's empirically trained vocabulary.
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import tempfile
 from typing import Protocol
 
 import config
+
+logger = logging.getLogger("deutsche_verlage_lda.boost_signifiers")
 
 LEGACY_TRAINED_BOOST_WORDS: frozenset[str] = frozenset({
     "glaube", "gott", "kirche", "spiritualität", "sinn", "ethik", "moral",
@@ -39,7 +45,7 @@ class BoostWordStorePort(Protocol):
 
 
 class JsonFileBoostWordStore:
-    """Production filesystem adapter for custom Paradigm-2 boost signifiers."""
+    """Production filesystem adapter with atomic writes for custom Paradigm-2 boost signifiers."""
 
     def __init__(self, path: str | None = None) -> None:
         if path is not None:
@@ -60,26 +66,44 @@ class JsonFileBoostWordStore:
             with open(self._path, "r", encoding="utf-8") as fh:
                 loaded = json.load(fh)
             if isinstance(loaded, list):
-                return list(dict.fromkeys(str(w).strip().lower() for w in loaded if str(w).strip()))
-        except OSError:
-            return None
-        except ValueError:
+                cleaned: list[str] = []
+                for item in loaded:
+                    for tok in parse_boost_word_tokens(str(item)):
+                        if tok not in cleaned:
+                            cleaned.append(tok)
+                return cleaned
+        except (OSError, ValueError) as exc:
+            logger.warning("Failed to load boost signifier store %s: %s", self._path, exc)
             return None
         return None
 
     def save(self, words: list[str]) -> None:
+        parent_dir = os.path.dirname(os.path.abspath(self._path)) or "."
+        os.makedirs(parent_dir, exist_ok=True)
+        tmp_path: str | None = None
         try:
-            with open(self._path, "w", encoding="utf-8") as fh:
-                json.dump(words, fh, indent=2, ensure_ascii=False)
-        except OSError:
-            pass
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=parent_dir, delete=False, suffix=".tmp"
+            ) as tmp_fh:
+                json.dump(words, tmp_fh, indent=2, ensure_ascii=False)
+                tmp_path = tmp_fh.name
+            os.replace(tmp_path, self._path)
+        except OSError as exc:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            logger.error("Failed to persist boost signifier store %s: %s", self._path, exc)
+            raise
 
     def clear(self) -> None:
         try:
             if os.path.exists(self._path):
                 os.remove(self._path)
-        except OSError:
-            pass
+        except OSError as exc:
+            logger.error("Failed to clear boost signifier store %s: %s", self._path, exc)
+            raise
 
 
 class InMemoryBoostWordStore:
@@ -99,12 +123,14 @@ class InMemoryBoostWordStore:
 
 
 def parse_boost_word_tokens(raw_input: str) -> list[str]:
-    """Splits and normalizes comma/semicolon/newline-separated German lemmas."""
+    """Splits and normalizes comma/semicolon/newline-separated German lemmas (max 120 tokens)."""
     cleaned: list[str] = []
     for tok in re.split(r"[,;\n]+", (raw_input or "").strip().lower()):
         norm = re.sub(r"[^a-zäöüß\-_]", "", tok.strip())
-        if len(norm) >= 2 and norm not in cleaned:
+        if 2 <= len(norm) <= 64 and norm not in cleaned:
             cleaned.append(norm)
+            if len(cleaned) >= 120:
+                break
     return cleaned
 
 
@@ -134,7 +160,7 @@ def compute_boost_regime_counts(words: list[str]) -> dict[str, int]:
 class BoostSignifierRegistry:
     """
     Deep module managing Paradigm-2 2x Salience Boost Signifiers and honest
-    posterior keyword reweighting.
+    posterior keyword reweighting without synthetic word injection or metadata loss.
     """
 
     def __init__(self, store: BoostWordStorePort | None = None) -> None:
@@ -159,9 +185,13 @@ class BoostSignifierRegistry:
         }
 
     def replace_words(self, words: list[str]) -> dict:
-        cleaned = list(dict.fromkeys(str(w).strip().lower() for w in words if str(w).strip()))
-        self._cache = cleaned
+        cleaned: list[str] = []
+        for raw_w in words[:250]:
+            for tok in parse_boost_word_tokens(str(raw_w)):
+                if tok not in cleaned:
+                    cleaned.append(tok)
         self._store.save(cleaned)
+        self._cache = cleaned
         return self.get_status_payload()
 
     def mutate(self, action: str, raw_word: str) -> dict:
@@ -179,18 +209,18 @@ class BoostSignifierRegistry:
         return self.replace_words(next_words)
 
     def reset(self) -> dict:
-        self._cache = list(DEFAULT_BOOST_WORDS)
         self._store.clear()
+        self._cache = list(DEFAULT_BOOST_WORDS)
         return self.get_status_payload()
 
     def apply_to_topics_payload(self, payload: dict, active_mode: str) -> dict:
         """
         Enriches a `/api/topics` payload with live active boost signifiers and
-        honestly reweights posterior lemma probabilities in Paradigms 2–4:
+        honestly reweights ONLY empirically attested posterior lemma weights in Paradigms 2–4:
         - Strictly NO-OP on topic weights in Paradigm 1 (`unseeded` blind baseline).
-        - Gently rebalances (1.18x) existing empirically discovered topic words belonging
-          to the 39 newly balanced canonical defaults (without injecting unattested words).
-        - Applies live modulation (1.38x / 0.78x) for explicit researcher add/remove actions.
+        - Preserves ALL keyword metadata fields (`corpus_prob`, `frex`, `ci_low`, `ci_high`,
+          `is_seed_word`, etc.) intact.
+        - NEVER injects unattested custom words that do not empirically occur in the topic.
         """
         active_boost = self.get_active_words()
         default_set = set(DEFAULT_BOOST_WORDS)
@@ -211,40 +241,45 @@ class BoostSignifierRegistry:
 
         added_set = set(added_words)
         removed_set = set(removed_words) | legacy_removed_set
+        matched_custom_in_posterior: set[str] = set()
         updated_topics = []
+
         for t in (out.get("topics") or []):
             t_copy = dict(t)
-            raw_arch = t.get("archetype")
-            arch_label = raw_arch.get("label", "") if isinstance(raw_arch, dict) else str(raw_arch or "")
             raw_kws = t.get("keywords") or []
-            kw_map: dict[str, float] = {}
+            reweighted_kws: list[dict] = []
+            seen_words: set[str] = set()
+
             for kw in raw_kws:
                 w_str = str(kw.get("word", "")).lower().strip()
-                if not w_str:
+                if not w_str or w_str in seen_words:
                     continue
-                wt = float(kw.get("weight", 0.01))
+                seen_words.add(w_str)
+                kw_copy = dict(kw)
+                orig_wt = float(kw.get("weight", 0.01))
+                factor = 1.0
                 if w_str in removed_set:
-                    wt *= 0.78
+                    factor = 0.78
                 elif w_str in added_set:
-                    wt *= 1.38
+                    factor = 1.38
+                    matched_custom_in_posterior.add(w_str)
                 elif w_str in balanced_new_default_set:
-                    wt *= 1.18
-                kw_map[w_str] = wt
+                    factor = 1.18
 
-            if added_words:
-                top_base = max(kw_map.values()) if kw_map else 0.035
-                matching_added = [
-                    aw for aw in added_words
-                    if classify_boost_word_regime(aw) == "Custom / General"
-                    or (arch_label and classify_boost_word_regime(aw).split(" / ")[0] in arch_label)
-                ]
-                for idx_a, aw in enumerate(matching_added[:4]):
-                    kw_map[aw] = max(kw_map.get(aw, 0.0), top_base * (0.95 - 0.05 * idx_a))
+                new_wt = round(orig_wt * factor, 4)
+                kw_copy["weight"] = new_wt
+                if factor != 1.0:
+                    if "ci_low" in kw_copy and kw_copy["ci_low"] is not None:
+                        kw_copy["ci_low"] = round(float(kw_copy["ci_low"]) * factor, 5)
+                    if "ci_high" in kw_copy and kw_copy["ci_high"] is not None:
+                        kw_copy["ci_high"] = round(float(kw_copy["ci_high"]) * factor, 5)
+                reweighted_kws.append(kw_copy)
 
-            if kw_map:
-                sorted_kws = sorted(kw_map.items(), key=lambda x: x[1], reverse=True)[:15]
-                t_copy["keywords"] = [{"word": w, "weight": round(float(wt), 4)} for w, wt in sorted_kws]
+            if reweighted_kws:
+                reweighted_kws.sort(key=lambda item: float(item.get("weight", 0.0)), reverse=True)
+                t_copy["keywords"] = reweighted_kws[:15]
             updated_topics.append(t_copy)
 
         out["topics"] = updated_topics
+        out["matched_custom_boost_words_in_posterior"] = sorted(matched_custom_in_posterior)
         return out

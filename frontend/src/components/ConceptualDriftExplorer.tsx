@@ -223,12 +223,13 @@ export const ConceptualDriftExplorer: React.FC<ConceptualDriftExplorerProps> = (
       !searchFilter.trim() ||
       s.lemma.toLowerCase().includes(searchFilter.toLowerCase()) ||
       s.gloss.toLowerCase().includes(searchFilter.toLowerCase());
+    const isBridge = s.category.includes('Bridge');
     const matchesCat =
       categoryFilter === 'ALL' ||
-      (categoryFilter === 'BRIDGE' && s.category.includes('Bridge')) ||
-      (categoryFilter === 'RQ1' && s.category.includes('RQ₁')) ||
-      (categoryFilter === 'RQ2' && s.category.includes('RQ₂')) ||
-      (categoryFilter === 'RQ3' && s.category.includes('RQ₃'));
+      (categoryFilter === 'BRIDGE' && isBridge) ||
+      (categoryFilter === 'RQ1' && !isBridge && s.category.includes('RQ₁')) ||
+      (categoryFilter === 'RQ2' && !isBridge && s.category.includes('RQ₂')) ||
+      (categoryFilter === 'RQ3' && !isBridge && s.category.includes('RQ₃'));
     return matchesSearch && matchesCat;
   });
 
@@ -280,11 +281,11 @@ export const ConceptualDriftExplorer: React.FC<ConceptualDriftExplorerProps> = (
             </div>
             {(
               [
-                { id: 'ALL', label: 'All (20)' },
-                { id: 'BRIDGE', label: 'Bridge Drift (10)' },
-                { id: 'RQ2', label: 'RQ₂ Therapeutic (4)' },
-                { id: 'RQ1', label: 'RQ₁ Ecclesia (4)' },
-                { id: 'RQ3', label: 'RQ₃ Critical (2)' },
+                { id: 'ALL', label: `All (${signifiers.length})` },
+                { id: 'BRIDGE', label: `Bridge Drift (${signifiers.filter((s) => s.category.includes('Bridge')).length})` },
+                { id: 'RQ2', label: `RQ₂ Therapeutic (${signifiers.filter((s) => !s.category.includes('Bridge') && s.category.includes('RQ₂')).length})` },
+                { id: 'RQ1', label: `RQ₁ Ecclesia (${signifiers.filter((s) => !s.category.includes('Bridge') && s.category.includes('RQ₁')).length})` },
+                { id: 'RQ3', label: `RQ₃ Critical (${signifiers.filter((s) => !s.category.includes('Bridge') && s.category.includes('RQ₃')).length})` },
               ] as const
             ).map((cat) => (
               <button
@@ -342,10 +343,15 @@ export const ConceptualDriftExplorer: React.FC<ConceptualDriftExplorerProps> = (
                   {sig.primary_shift}
                 </div>
                 <div className="font-mono text-[9px] mt-1 font-bold tabular-nums">
-                  {dNeo > 0 ? (
-                    <span className="text-neoliberal">+{dNeo.toFixed(0)}% RQ₂</span>
+                  {dCrit > dNeo && dCrit > 0 ? (
+                    <span className="text-critical">+{dCrit.toFixed(1)}% RQ₃</span>
+                  ) : dNeo > 0 ? (
+                    <span className="text-neoliberal">+{dNeo.toFixed(1)}% RQ₂</span>
                   ) : (
-                    <span className="text-critical">+{dCrit.toFixed(0)}% RQ₃</span>
+                    <span className="text-traditional">
+                      {sig.net_drift_vector.delta_traditional >= 0 ? '+' : ''}
+                      {sig.net_drift_vector.delta_traditional.toFixed(1)}% RQ₁
+                    </span>
                   )}
                 </div>
               </button>

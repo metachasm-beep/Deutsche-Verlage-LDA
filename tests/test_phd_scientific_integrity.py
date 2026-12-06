@@ -64,9 +64,12 @@ def test_1_zero_ascii_hash_token_count_fabrication() -> None:
         assert res["word_stages"][0]["tokens_remaining"] == 0, (
             f"Stage 1 must report exact empirical 0 for OOV token {probe}, got {res['word_stages'][0]}"
         )
-        assert "provenance" in str(res.get("count_provenance", "")).lower() or res.get("count_provenance"), (
-            "Empirical count_provenance must be explicitly disclosed"
-        )
+        assert res.get("count_provenance") in {
+            "empirical_gensim_dictionary",
+            "active_in_posterior_topics_only",
+            "dictionary_unavailable_rule_trace_only",
+            "not_in_active_dictionary",
+        }, f"Unexpected count_provenance={res.get('count_provenance')!r}"
 
 
 def test_2_zero_ascii_hash_coherence_jitter() -> None:
@@ -320,30 +323,40 @@ def test_7_eight_field_ddc_classification_and_ipw_bounds() -> None:
     weighted_mean = sum(weights[f] * skewed[f] for f in CANONICAL_FIELD_IDS) / total_n
     assert abs(weighted_mean - 1.0) < 1e-3, f"IPW normalized mean must equal 1.0, got {weighted_mean}"
 
-    # Verify stored IPW weights in provenance_tiers_report.json are valid positive finite numbers
+    # Verify stored IPW weights in provenance_tiers_report.json satisfy strict [0.20, 5.00] bounds
     report = json.loads(PROVENANCE_REPORT_PATH.read_text(encoding="utf-8"))
-    for tier_key, tier_mat in report["scopes"]["core_publishers"]["field_matrix"].items():
-        for fid, cell in tier_mat["fields"].items():
-            w = float(cell["ipw_weight"])
-            assert 0.0 <= w <= 6.0, f"Out-of-range IPW weight {w} in {tier_key}/{fid}"
+    for scope_key in ("all_dnb", "core_publishers"):
+        for tier_key, tier_mat in report["scopes"][scope_key]["field_matrix"].items():
+            for fid, cell in tier_mat["fields"].items():
+                w = float(cell["ipw_weight"])
+                if int(cell.get("passages", 0)) > 0:
+                    assert 0.20 - 1e-4 <= w <= 5.00 + 1e-4, (
+                        f"Out-of-bounds IPW weight {w} in {scope_key}/{tier_key}/{fid}"
+                    )
 
 
 def test_8_precomputed_permutations_cache_scientific_integrity() -> None:
-    """Verifies all 4,196 precomputed slices are clean empirical projections (zero synthetic words / hash jitter)."""
+    """Verifies ALL 4,196 precomputed slices are clean empirical projections (zero synthetic words / hash jitter)."""
     assert PERMUTATIONS_CACHE_PATH.exists(), "app/precomputed_permutations.pkl.gz missing"
     with gzip.open(PERMUTATIONS_CACHE_PATH, "rb") as fh:
         cache = pickle.load(fh)
     assert len(cache) == 4196, f"Expected 4,196 precomputed slices, got {len(cache)}"
 
-    # Check Paradigm 1 (unseeded) 2020s K=12 has ZERO synthetic injected words
-    key_unseeded_2020 = ("unseeded", 12, None, 2020, (), 15.0, 0.05, None)
-    assert key_unseeded_2020 in cache, f"Missing expected cache key {key_unseeded_2020}"
-    payload_u2020 = cache[key_unseeded_2020]
-    all_u2020_words = {
-        kw["word"] for t in payload_u2020["topics"] for kw in t["keywords"]
+    valid_scopes = {
+        "empirical_exact_k",
+        "empirical_grid_exact_k",
+        "empirical_grid_shared_k",
+        "empirical_grid_interpolated",
+        "empirical_mode_baseline",
     }
-    leaked = all_u2020_words & SYNTHETIC_INJECTED_TERMS
-    assert not leaked, f"Synthetic words leaked into precomputed unseeded 2020s slice: {leaked}"
+    for key, entry in cache.items():
+        assert entry.get("coherence_scope") in valid_scopes, (
+            f"Cache entry {key} missing valid coherence_scope: {entry.get('coherence_scope')!r}"
+        )
+        assert entry.get("precomputed") is True, f"Cache entry {key} missing precomputed=True flag"
+        entry_words = {kw["word"] for t in entry.get("topics", []) for kw in t.get("keywords", [])}
+        leaked = entry_words & SYNTHETIC_INJECTED_TERMS
+        assert not leaked, f"Synthetic words {leaked} leaked into cache entry {key}"
 
     # Check publisher slices Herder vs Suhrkamp do NOT suffer ASCII-hash coherence jitter
     key_herder = ("unsupervised", 12, None, None, ("Herder",), 15.0, 0.05, None)
@@ -358,59 +371,64 @@ def test_8_precomputed_permutations_cache_scientific_integrity() -> None:
 
 
 def test_9_fastapi_behavioral_end_to_end_contracts() -> None:
-    """Exercises real FastAPI endpoints via TestClient with clean teardown (no disk artifact leakage)."""
+    """Exercises real FastAPI endpoints via TestClient with lifespan & clean teardown (no disk artifact leakage)."""
     from app.main import app
 
-    client = TestClient(app)
+    with TestClient(app) as client:
+        r_health = client.get("/api/health")
+        assert r_health.status_code == 200
+        assert r_health.json()["status"] == "ok"
 
-    r_health = client.get("/api/health")
-    assert r_health.status_code == 200
-    assert r_health.json()["status"] == "ok"
+        # Topics endpoint (Paradigm 1 unseeded K=12) — strict non-None coherence_scope
+        r_topics = client.get("/api/topics", params={"lda_mode": "unseeded", "num_topics": 12})
+        assert r_topics.status_code == 200
+        body_t = r_topics.json()
+        assert len(body_t["topics"]) == 12
+        assert body_t.get("coherence_scope") in (
+            "empirical_exact_k",
+            "empirical_grid_exact_k",
+            "empirical_grid_shared_k",
+            "empirical_grid_interpolated",
+            "empirical_mode_baseline",
+        ), f"Unexpected coherence_scope={body_t.get('coherence_scope')!r}"
 
-    # Topics endpoint (Paradigm 1 unseeded K=12)
-    r_topics = client.get("/api/topics", params={"lda_mode": "unseeded", "num_topics": 12})
-    assert r_topics.status_code == 200
-    body_t = r_topics.json()
-    assert len(body_t["topics"]) == 12
-    assert body_t.get("coherence_scope") in ("empirical_exact_k", "empirical_mode_baseline", None)
+        # Lemma inspector on OOV word MUST return exact 0 counts
+        r_lemma = client.get("/api/lemma-inspector", params={"q": "xyzzy_oov_test", "lda_mode": "unsupervised"})
+        assert r_lemma.status_code == 200
+        body_l = r_lemma.json()
+        assert body_l["coll_freq"] == 0 and body_l["doc_freq"] == 0
+        assert body_l["survived"] is False
 
-    # Lemma inspector on OOV word MUST return exact 0 counts
-    r_lemma = client.get("/api/lemma-inspector", params={"q": "xyzzy_oov_test", "lda_mode": "unsupervised"})
-    assert r_lemma.status_code == 200
-    body_l = r_lemma.json()
-    assert body_l["coll_freq"] == 0 and body_l["doc_freq"] == 0
-    assert body_l["survived"] is False
+        # Provenance tiers + Quanteda STM with Core Book Publishers & Equal 8-Field IPW
+        r_prov = client.get("/api/provenance-tiers", params={"corpus_scope": "core_publishers", "field_balance": "ipw_equal"})
+        assert r_prov.status_code == 200
+        body_p = r_prov.json()
+        assert body_p["total_passages"] == 1_426_549
+        assert len(body_p["field_definitions"]) == 8
 
-    # Provenance tiers + Quanteda STM with Core Book Publishers & Equal 8-Field IPW
-    r_prov = client.get("/api/provenance-tiers", params={"corpus_scope": "core_publishers", "field_balance": "ipw_equal"})
-    assert r_prov.status_code == 200
-    body_p = r_prov.json()
-    assert body_p["total_passages"] == 1_426_549
-    assert len(body_p["field_definitions"]) == 8
+        r_stm = client.get("/api/quanteda-stm", params={"corpus_scope": "core_publishers", "field_balance": "ipw_equal"})
+        assert r_stm.status_code == 200
+        body_s = r_stm.json()
+        assert len(body_s["stm_covariate_regressions"]) == 12
 
-    r_stm = client.get("/api/quanteda-stm", params={"corpus_scope": "core_publishers", "field_balance": "ipw_equal"})
-    assert r_stm.status_code == 200
-    body_s = r_stm.json()
-    assert len(body_s["stm_covariate_regressions"]) == 12
+        # Boost-words CRUD round-trip with strict teardown so app/custom_boost_words.json is NEVER left behind
+        try:
+            r_get = client.get("/api/boost-words")
+            assert r_get.status_code == 200
+            assert len(r_get.json()["religious_boost_words"]) == 60
 
-    # Boost-words CRUD round-trip with strict teardown so app/custom_boost_words.json is NEVER left behind
-    try:
-        r_get = client.get("/api/boost-words")
-        assert r_get.status_code == 200
-        assert len(r_get.json()["religious_boost_words"]) == 60
+            r_add = client.post("/api/boost-words", json={"action": "add", "word": "kontemplation"})
+            assert r_add.status_code == 200
+            assert len(r_add.json()["religious_boost_words"]) == 61
 
-        r_add = client.post("/api/boost-words", json={"action": "add", "word": "kontemplation"})
-        assert r_add.status_code == 200
-        assert len(r_add.json()["religious_boost_words"]) == 61
-
-        r_rm = client.post("/api/boost-words", json={"action": "remove", "word": "kontemplation"})
-        assert r_rm.status_code == 200
-        assert len(r_rm.json()["religious_boost_words"]) == 60
-    finally:
-        r_rst = client.post("/api/reset-boost-words")
-        assert r_rst.status_code == 200
-        assert len(r_rst.json()["religious_boost_words"]) == 60
-        assert not CUSTOM_BOOST_FILE_PATH.exists(), "custom_boost_words.json leaked after reset!"
+            r_rm = client.post("/api/boost-words", json={"action": "remove", "word": "kontemplation"})
+            assert r_rm.status_code == 200
+            assert len(r_rm.json()["religious_boost_words"]) == 60
+        finally:
+            r_rst = client.post("/api/reset-boost-words")
+            assert r_rst.status_code == 200
+            assert len(r_rst.json()["religious_boost_words"]) == 60
+            assert not CUSTOM_BOOST_FILE_PATH.exists(), "custom_boost_words.json leaked after reset!"
 
 
 ALL_TESTS = [

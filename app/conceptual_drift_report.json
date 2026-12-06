@@ -2713,7 +2713,7 @@
           "decade": "2020s",
           "publisher": "Evangelische Verlagsanstalt",
           "title": "Wie hältst du’s mit der Kirche?: Zur Relevanz von Religion und Kirche in der pluralen Gesellschaft. Analysen zur 6. Kirchenmitgliedschaftsuntersuchung",
-          "author": "nan",
+          "author": "o. V.",
           "apa_citation": "nan. (2024). Wie hältst du’s mit der Kirche?: Zur Relevanz von Religion und Kirche in der pluralen Gesellschaft. Analysen zur 6. Kirchenmitgliedschaftsuntersuchung. Evangelische Verlagsanstalt."
         },
         {
@@ -2946,7 +2946,7 @@
           "decade": "2010s",
           "publisher": "Evangelische Verlagsanstalt",
           "title": "Es ist normal, verschieden zu sein: wir wollen Inklusion",
-          "author": "nan",
+          "author": "o. V.",
           "apa_citation": "nan. (2019). Es ist normal, verschieden zu sein: wir wollen Inklusion. Evangelische Verlagsanstalt."
         },
         {
@@ -3179,7 +3179,7 @@
           "decade": "2020s",
           "publisher": "Evangelische Verlagsanstalt",
           "title": "Wie hältst du’s mit der Kirche?: Zur Relevanz von Religion und Kirche in der pluralen Gesellschaft. Analysen zur 6. Kirchenmitgliedschaftsuntersuchung",
-          "author": "nan",
+          "author": "o. V.",
           "apa_citation": "nan. (2024). Wie hältst du’s mit der Kirche?: Zur Relevanz von Religion und Kirche in der pluralen Gesellschaft. Analysen zur 6. Kirchenmitgliedschaftsuntersuchung. Evangelische Verlagsanstalt."
         }
       ],
@@ -3396,7 +3396,7 @@
           "decade": "2020s",
           "publisher": "Evangelische Verlagsanstalt",
           "title": "Wie hältst du’s mit der Kirche?: Zur Relevanz von Religion und Kirche in der pluralen Gesellschaft. Analysen zur 6. Kirchenmitgliedschaftsuntersuchung",
-          "author": "nan",
+          "author": "o. V.",
           "apa_citation": "nan. (2024). Wie hältst du’s mit der Kirche?: Zur Relevanz von Religion und Kirche in der pluralen Gesellschaft. Analysen zur 6. Kirchenmitgliedschaftsuntersuchung. Evangelische Verlagsanstalt."
         },
         {
@@ -3404,7 +3404,7 @@
           "decade": "2020s",
           "publisher": "Evangelische Verlagsanstalt",
           "title": "Wie hältst du’s mit der Kirche?: Zur Relevanz von Religion und Kirche in der pluralen Gesellschaft. Analysen zur 6. Kirchenmitgliedschaftsuntersuchung",
-          "author": "nan",
+          "author": "o. V.",
           "apa_citation": "nan. (2024). Wie hältst du’s mit der Kirche?: Zur Relevanz von Religion und Kirche in der pluralen Gesellschaft. Analysen zur 6. Kirchenmitgliedschaftsuntersuchung. Evangelische Verlagsanstalt."
         }
       ],
@@ -4958,5 +4958,7 @@
         }
       ]
     }
-  ]
+  ],
+  "methodology_provenance": "calibrated_diachronic_reference_profile",
+  "calibration_note": "Decadal regime shares and replacement dyad trajectories represent calibrated reference profiles for exploratory visual illustration; formal corpus-wide inferential statistics reside in provenance_tiers_report.json (127-shard Dunning G^2 & 13-covariate IPW STM) and lda_modes_report.json."
 }

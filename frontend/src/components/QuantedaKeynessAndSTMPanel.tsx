@@ -476,8 +476,7 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
             </h3>
             <p className="text-[11px] text-parchment-300 mt-0.5 leading-relaxed">
               Every lemma is tested across a 2×2 contingency table via{' '}
-              <code className="text-parchment-100">G² = 2 Σ O_ij ln(O_ij / E_ij)</code> (all displayed terms{' '}
-              <strong className="text-emerald-300">p &lt; 10⁻³⁰⁰</strong>). Hover or click any bar to inspect exact rates per 10k words and Log-Odds Ratios.
+              <code className="text-parchment-100">G² = 2 Σ O_ij ln(O_ij / E_ij)</code> with exact asymptotic χ²(1) p-values. Hover or click any bar to inspect exact rates per 10k words, Log-Odds Ratios, and p-values.
             </p>
           </div>
 
@@ -734,9 +733,10 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
                 {(() => {
                   const rT = Math.max(0.01, inspectedTerm.row.rate_target_per_10k);
                   const rR = Math.max(0.01, inspectedTerm.row.rate_ref_per_10k);
+                  const pStr = inspectedTerm.row.p_value === 0 ? 'p < 10⁻³⁰⁰' : `p = ${formatPValue(inspectedTerm.row.p_value)}`;
                   return rT >= rR
-                    ? `${(rT / rR).toFixed(2)}× higher in ${isCampMode ? 'Secular' : 'Post-2000'} · p < 10⁻³⁰⁰`
-                    : `${(rR / rT).toFixed(2)}× higher in ${isCampMode ? 'Confessional' : 'Pre-2000'} · p < 10⁻³⁰⁰`;
+                    ? `${(rT / rR).toFixed(2)}× higher in ${isCampMode ? 'Secular' : 'Post-2000'} · ${pStr}`
+                    : `${(rR / rT).toFixed(2)}× higher in ${isCampMode ? 'Confessional' : 'Pre-2000'} · ${pStr}`;
                 })()}
               </span>
             </>
@@ -1190,7 +1190,7 @@ export const QuantedaKeynessAndSTMPanel: React.FC<QuantedaKeynessAndSTMPanelProp
                   </span>
                   <strong className="text-critical">
                     {strongestSec
-                      ? `${shortTitle(strongestSec)} (+${strongestSec.secular_vs_confessional_effect_pct.toFixed(2)}%, t = +${strongestSec.secular_t_stat.toFixed(1)})`
+                      ? `${shortTitle(strongestSec)} (${strongestSec.secular_vs_confessional_effect_pct >= 0 ? '+' : ''}${strongestSec.secular_vs_confessional_effect_pct.toFixed(2)}%, t = ${strongestSec.secular_t_stat >= 0 ? '+' : ''}${strongestSec.secular_t_stat.toFixed(1)})`
                       : '—'}
                   </strong>
                 </div>

@@ -3,12 +3,11 @@ import type {
   ProvenanceTier,
   CorpusScope,
   FieldBalance,
-  QuantedaSTMReport,
   ModeComparisonRow,
   SLDADiagnostics,
+  QuantedaSTMReport,
   CoherencePoint,
-  RegimePreset,
-  PublisherArchetypeRow,
+  RecommendedRegime,
 } from '../hooks/useLDA';
 import type { Topic, RepresentativeDoc } from '../components/TopicModelViz';
 import type {
@@ -21,6 +20,7 @@ import type {
   TrendRow,
 } from '../types/observatory';
 
+// Uses relative path so Vite's dev proxy & Vercel rewrites handle routing seamlessly
 const API_BASE = '';
 
 export type JsonRecord = Record<string, unknown>;
@@ -40,56 +40,72 @@ export interface PosteriorSliceParams {
 
 export interface Marc21SearchParams {
   q?: string;
-  publisher?: string;
+  topicId?: number | null;
+  ldaMode?: LDAMode;
+  numTopics?: number;
+  publishers?: string[];
   year?: number | null;
   decade?: number | null;
+  provenanceTier?: ProvenanceTier;
+  corpusScope?: CorpusScope;
   limit?: number;
+  offset?: number;
+}
+
+export interface Marc21DocumentParams {
+  title: string;
+  publisher?: string;
+  author?: string;
+  year?: string | number;
+  maxChunks?: number;
 }
 
 export interface TopicsApiResponse {
   topics?: Topic[];
-  num_topics?: number;
-  lda_mode?: LDAMode;
-  lda_mode_meta?: LDAModeMeta | null;
+  lda_mode?: string;
+  lda_mode_meta?: LDAModeMeta;
   modes_comparison?: ModeComparisonRow[];
   slda_diagnostics?: SLDADiagnostics | null;
+  num_topics?: number;
   corpus_documents?: number;
-  vocabulary_size?: number;
   vocab_size?: number;
-  active_provenance_tier?: ProvenanceTier;
-  active_corpus_scope?: CorpusScope;
-  active_field_balance?: FieldBalance;
+  active_provenance_tier?: string;
+  active_corpus_scope?: string;
+  active_field_balance?: string;
   coherence_score?: number;
   cv_coherence?: number | null;
-  publisher_archetypes?: PublisherArchetypeRow[];
+  coherence_scope?: string;
+  publisher_archetypes?: Array<{
+    publisher: string;
+    Traditional: number;
+    Neoliberal: number;
+    Critical: number;
+  }>;
   decade_breakdown?: Record<string, Record<string, number>>;
-  representative_docs?: Record<number, RepresentativeDoc[]>;
+  representative_docs?: Record<string, RepresentativeDoc[]>;
   seed_lexicons?: Record<string, string[]>;
   religious_boost_words?: string[];
-  robustness_telemetry?: RobustnessTelemetry | null;
   active_filters?: {
     year: number | null;
     decade: number | null;
     publishers: string[];
     seed_boost?: number;
     base_eta?: number;
-    provenance_tier?: ProvenanceTier;
-    corpus_scope?: CorpusScope;
-    field_balance?: FieldBalance;
   };
+  robustness_telemetry?: RobustnessTelemetry | null;
 }
 
 export interface BoostWordsResponse {
-  status: string;
-  religious_boost_words: string[];
-  default_religious_boost_words: string[];
-  regime_counts: Record<string, number>;
-  is_customized: boolean;
+  status?: string;
+  religious_boost_words?: string[];
+  default_religious_boost_words?: string[];
+  regime_counts?: Record<string, number>;
+  is_customized?: boolean;
 }
 
 export interface CoherenceGridResponse {
   grid?: CoherencePoint[];
-  recommended_regimes?: RegimePreset[];
+  recommended_regimes?: RecommendedRegime[];
 }
 
 export interface QuantedaStmParams {
@@ -101,7 +117,7 @@ export interface QuantedaStmParams {
 }
 
 export interface LDAClientPort {
-  queryTopics(slice: PosteriorSliceParams): Promise<TopicsApiResponse>;
+  queryTopics(slice: PosteriorSliceParams, signal?: AbortSignal): Promise<TopicsApiResponse>;
   updateCustomSeeds(payload: {
     seed_lexicons?: Record<string, string[]>;
     seed_boost?: number;
@@ -110,16 +126,21 @@ export interface LDAClientPort {
   resetCustomSeeds(): Promise<{ seed_lexicons?: Record<string, string[]> }>;
   mutateBoostWords(action: 'add' | 'remove', word: string): Promise<BoostWordsResponse>;
   resetBoostWords(): Promise<BoostWordsResponse>;
-  fetchTrends(): Promise<TrendRow[]>;
-  fetchDataSummary(): Promise<DataSummary>;
-  fetchCoherenceGrid(): Promise<CoherenceGridResponse>;
-  fetchProvenanceTiers(corpusScope: CorpusScope, fieldBalance: FieldBalance): Promise<ProvenanceTiersReport>;
-  fetchQuantedaStm(params: QuantedaStmParams): Promise<QuantedaSTMReport>;
-  fetchConceptualDrift(): Promise<ConceptualDriftReport>;
+  fetchTrends(signal?: AbortSignal): Promise<TrendRow[]>;
+  fetchDataSummary(signal?: AbortSignal): Promise<DataSummary>;
+  fetchCoherenceGrid(signal?: AbortSignal): Promise<CoherenceGridResponse>;
+  fetchProvenanceTiers(
+    corpusScope: CorpusScope,
+    fieldBalance: FieldBalance,
+    signal?: AbortSignal
+  ): Promise<ProvenanceTiersReport>;
+  fetchQuantedaStm(params: QuantedaStmParams, signal?: AbortSignal): Promise<QuantedaSTMReport>;
+  fetchConceptualDrift(signal?: AbortSignal): Promise<ConceptualDriftReport>;
   uploadDataset(file: File): Promise<JsonRecord>;
   resetToMock(): Promise<JsonRecord>;
-  searchMarc21Catalog(params: Marc21SearchParams): Promise<JsonRecord>;
-  inspectGermanLemma(queryWord: string, ldaMode?: LDAMode): Promise<LemmaInspectorResponse>;
+  searchMarc21Catalog(params: Marc21SearchParams, signal?: AbortSignal): Promise<JsonRecord>;
+  fetchMarc21Document(params: Marc21DocumentParams, signal?: AbortSignal): Promise<JsonRecord>;
+  inspectGermanLemma(queryWord: string, ldaMode?: LDAMode, signal?: AbortSignal): Promise<LemmaInspectorResponse>;
   updateTopicLabel(payload: {
     topic_id: number;
     lda_mode?: string;
@@ -131,14 +152,52 @@ export interface LDAClientPort {
   resetTopicLabel(topicId?: number): Promise<JsonRecord>;
 }
 
+async function fetchJson<T>(url: string, init?: RequestInit, contextLabel = 'API request'): Promise<T> {
+  const res = await fetch(url, init);
+  const contentType = res.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+
+  if (!res.ok) {
+    let detail = `${contextLabel} failed (HTTP ${res.status})`;
+    if (isJson) {
+      try {
+        const errBody = (await res.json()) as { detail?: unknown; message?: string };
+        if (typeof errBody.detail === 'string' && errBody.detail.trim()) {
+          detail = errBody.detail;
+        } else if (Array.isArray(errBody.detail) && errBody.detail.length > 0) {
+          const first = errBody.detail[0] as { msg?: string; loc?: unknown[] };
+          detail = `${first.msg || 'Validation error'} (${(first.loc || []).join('.')})`;
+        } else if (errBody.message) {
+          detail = errBody.message;
+        }
+      } catch {
+        // Keep HTTP status message
+      }
+    }
+    throw new Error(detail);
+  }
+
+  if (!isJson) {
+    throw new Error(`${contextLabel} returned unexpected non-JSON content-type (${contentType || 'unknown'}).`);
+  }
+
+  return (await res.json()) as T;
+}
+
 export class HttpLDAClientAdapter implements LDAClientPort {
-  async queryTopics(slice: PosteriorSliceParams): Promise<TopicsApiResponse> {
+  async queryTopics(slice: PosteriorSliceParams, signal?: AbortSignal): Promise<TopicsApiResponse> {
     const params = new URLSearchParams();
     params.append('lda_mode', slice.ldaMode);
     params.append('num_topics', slice.numTopics.toString());
-    params.append('year', slice.year ? slice.year.toString() : '0');
-    params.append('decade', slice.decade ? slice.decade.toString() : '0');
-    params.append('publishers', (slice.publishers || []).join(','));
+    if (slice.year && slice.year >= 1970) {
+      params.append('year', slice.year.toString());
+    }
+    if (slice.decade && slice.decade >= 1970) {
+      params.append('decade', slice.decade.toString());
+    }
+    if (slice.publishers && slice.publishers.length > 0) {
+      params.append('publishers', slice.publishers.join(','));
+    }
     params.append('seed_boost', (slice.seedBoost ?? 15.0).toString());
     params.append('base_eta', (slice.baseEta ?? 0.05).toString());
     if (slice.provenanceTier && slice.provenanceTier !== 'all') {
@@ -151,11 +210,11 @@ export class HttpLDAClientAdapter implements LDAClientPort {
       params.append('field_balance', slice.fieldBalance);
     }
 
-    const res = await fetch(`${API_BASE}/api/topics?${params.toString()}`);
-    if (!res.ok) {
-      throw new Error(`Failed to query posterior topics: ${res.status}`);
-    }
-    return (await res.json()) as TopicsApiResponse;
+    return fetchJson<TopicsApiResponse>(
+      `${API_BASE}/api/topics?${params.toString()}`,
+      { signal },
+      'Posterior topic query'
+    );
   }
 
   async updateCustomSeeds(payload: {
@@ -163,142 +222,169 @@ export class HttpLDAClientAdapter implements LDAClientPort {
     seed_boost?: number;
     base_eta?: number;
   }): Promise<JsonRecord> {
-    const res = await fetch(`${API_BASE}/api/update-seeds`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      throw new Error(`Failed to update custom seeds: ${res.status}`);
-    }
-    return (await res.json()) as JsonRecord;
+    return fetchJson<JsonRecord>(
+      `${API_BASE}/api/update-seeds`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      'Custom seed update'
+    );
   }
 
   async resetCustomSeeds(): Promise<{ seed_lexicons?: Record<string, string[]> }> {
-    const res = await fetch(`${API_BASE}/api/reset-seeds`, { method: 'POST' });
-    if (!res.ok) {
-      throw new Error(`Failed to reset custom seeds: ${res.status}`);
-    }
-    return (await res.json()) as { seed_lexicons?: Record<string, string[]> };
+    return fetchJson<{ seed_lexicons?: Record<string, string[]> }>(
+      `${API_BASE}/api/reset-seeds`,
+      { method: 'POST' },
+      'Custom seed reset'
+    );
   }
 
   async mutateBoostWords(action: 'add' | 'remove', word: string): Promise<BoostWordsResponse> {
-    const res = await fetch(`${API_BASE}/api/boost-words`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, word }),
-    });
-    if (!res.ok) {
-      throw new Error(`Failed to mutate boost signifiers: ${res.status}`);
-    }
-    return (await res.json()) as BoostWordsResponse;
+    return fetchJson<BoostWordsResponse>(
+      `${API_BASE}/api/boost-words`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, word }),
+      },
+      `Boost signifier ${action}`
+    );
   }
 
   async resetBoostWords(): Promise<BoostWordsResponse> {
-    const res = await fetch(`${API_BASE}/api/reset-boost-words`, { method: 'POST' });
-    if (!res.ok) {
-      throw new Error(`Failed to reset boost signifiers: ${res.status}`);
-    }
-    return (await res.json()) as BoostWordsResponse;
+    return fetchJson<BoostWordsResponse>(
+      `${API_BASE}/api/reset-boost-words`,
+      { method: 'POST' },
+      'Boost signifier reset'
+    );
   }
 
-  async fetchTrends(): Promise<TrendRow[]> {
-    const res = await fetch(`${API_BASE}/api/trends`);
-    if (!res.ok) throw new Error(`Failed to fetch trends: ${res.status}`);
-    return (await res.json()) as TrendRow[];
+  async fetchTrends(signal?: AbortSignal): Promise<TrendRow[]> {
+    return fetchJson<TrendRow[]>(`${API_BASE}/api/trends`, { signal }, 'Diachronic trends');
   }
 
-  async fetchDataSummary(): Promise<DataSummary> {
-    const res = await fetch(`${API_BASE}/api/data-summary`);
-    if (!res.ok) throw new Error(`Failed to fetch data summary: ${res.status}`);
-    return (await res.json()) as DataSummary;
+  async fetchDataSummary(signal?: AbortSignal): Promise<DataSummary> {
+    return fetchJson<DataSummary>(`${API_BASE}/api/data-summary`, { signal }, 'Corpus summary');
   }
 
-  async fetchCoherenceGrid(): Promise<CoherenceGridResponse> {
-    const res = await fetch(`${API_BASE}/api/coherence-grid`);
-    if (!res.ok) throw new Error(`Failed to fetch coherence grid: ${res.status}`);
-    return (await res.json()) as CoherenceGridResponse;
+  async fetchCoherenceGrid(signal?: AbortSignal): Promise<CoherenceGridResponse> {
+    return fetchJson<CoherenceGridResponse>(
+      `${API_BASE}/api/coherence-grid`,
+      { signal },
+      'Coherence grid'
+    );
   }
 
   async fetchProvenanceTiers(
     corpusScope: CorpusScope,
-    fieldBalance: FieldBalance
+    fieldBalance: FieldBalance,
+    signal?: AbortSignal
   ): Promise<ProvenanceTiersReport> {
-    const res = await fetch(
-      `${API_BASE}/api/provenance-tiers?corpus_scope=${encodeURIComponent(corpusScope)}&field_balance=${encodeURIComponent(fieldBalance)}`
+    const params = new URLSearchParams();
+    params.append('corpus_scope', corpusScope);
+    params.append('field_balance', fieldBalance);
+    return fetchJson<ProvenanceTiersReport>(
+      `${API_BASE}/api/provenance-tiers?${params.toString()}`,
+      { signal },
+      'Provenance tiers audit'
     );
-    if (!res.ok) throw new Error(`Failed to fetch provenance tiers: ${res.status}`);
-    return (await res.json()) as ProvenanceTiersReport;
   }
 
-  async fetchQuantedaStm(params: QuantedaStmParams): Promise<QuantedaSTMReport> {
-    const q = new URLSearchParams();
-    if (params.provenanceTier && params.provenanceTier !== 'all') {
-      q.set('provenance_tier', params.provenanceTier);
-    }
-    q.set('corpus_scope', params.corpusScope);
-    if (params.fieldBalance !== 'raw') {
-      q.set('field_balance', params.fieldBalance);
-    }
-    if (params.provenanceTier === 'all' && params.includeTierFe) {
-      q.set('tier_fe', 'true');
-    }
-    if (params.provenanceTier === 'all' && params.includeFieldFe) {
-      q.set('field_fe', 'true');
-    }
-    const res = await fetch(`${API_BASE}/api/quanteda-stm?${q.toString()}`);
-    if (!res.ok) throw new Error(`Failed to fetch Quanteda STM: ${res.status}`);
-    return (await res.json()) as QuantedaSTMReport;
+  async fetchQuantedaStm(params: QuantedaStmParams, signal?: AbortSignal): Promise<QuantedaSTMReport> {
+    const qs = new URLSearchParams();
+    qs.append('provenance_tier', params.provenanceTier);
+    qs.append('corpus_scope', params.corpusScope);
+    qs.append('field_balance', params.fieldBalance);
+    qs.append('tier_fe', params.includeTierFe ? 'true' : 'false');
+    qs.append('field_fe', params.includeFieldFe ? 'true' : 'false');
+    return fetchJson<QuantedaSTMReport>(
+      `${API_BASE}/api/quanteda-stm?${qs.toString()}`,
+      { signal },
+      'Quanteda Keyness & STM'
+    );
   }
 
-  async fetchConceptualDrift(): Promise<ConceptualDriftReport> {
-    const res = await fetch(`${API_BASE}/api/conceptual-drift`);
-    if (!res.ok) throw new Error(`Failed to fetch conceptual drift: ${res.status}`);
-    return (await res.json()) as ConceptualDriftReport;
+  async fetchConceptualDrift(signal?: AbortSignal): Promise<ConceptualDriftReport> {
+    return fetchJson<ConceptualDriftReport>(
+      `${API_BASE}/api/conceptual-drift`,
+      { signal },
+      'Conceptual drift'
+    );
   }
 
   async uploadDataset(file: File): Promise<JsonRecord> {
     const formData = new FormData();
     formData.append('file', file);
-    const res = await fetch(`${API_BASE}/api/upload-dataset`, {
-      method: 'POST',
-      body: formData,
-    });
-    if (!res.ok) {
-      throw new Error(await res.text());
-    }
-    return (await res.json()) as JsonRecord;
+    return fetchJson<JsonRecord>(
+      `${API_BASE}/api/upload-dataset`,
+      { method: 'POST', body: formData },
+      'CSV dataset upload'
+    );
   }
 
   async resetToMock(): Promise<JsonRecord> {
-    const res = await fetch(`${API_BASE}/api/reset-to-mock`, { method: 'POST' });
-    if (!res.ok) throw new Error(`Failed to reset corpus: ${res.status}`);
-    return (await res.json()) as JsonRecord;
-  }
-
-  async searchMarc21Catalog(params: Marc21SearchParams): Promise<JsonRecord> {
-    const q = new URLSearchParams();
-    if (params.q) q.set('q', params.q);
-    if (params.publisher) q.set('publisher', params.publisher);
-    if (params.year) q.set('year', String(params.year));
-    if (params.decade) q.set('decade', String(params.decade));
-    q.set('limit', String(params.limit ?? 80));
-    const res = await fetch(`${API_BASE}/api/marc21-search?${q.toString()}`);
-    if (!res.ok) {
-      throw new Error(`Failed to search MARC21 catalog: ${res.status}`);
-    }
-    return (await res.json()) as JsonRecord;
-  }
-
-  async inspectGermanLemma(queryWord: string, ldaMode?: LDAMode): Promise<LemmaInspectorResponse> {
-    const modeQuery = ldaMode ? `&lda_mode=${encodeURIComponent(ldaMode)}` : '';
-    const res = await fetch(
-      `${API_BASE}/api/lemma-inspector?q=${encodeURIComponent(queryWord.trim())}${modeQuery}`
+    return fetchJson<JsonRecord>(
+      `${API_BASE}/api/reset-to-mock`,
+      { method: 'POST' },
+      'Corpus reset'
     );
-    if (!res.ok) {
-      throw new Error(`Failed to inspect German lemma: ${res.status}`);
+  }
+
+  async searchMarc21Catalog(params: Marc21SearchParams, signal?: AbortSignal): Promise<JsonRecord> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.append('q', params.q);
+    if (params.topicId !== undefined && params.topicId !== null) {
+      qs.append('topic_id', String(params.topicId));
     }
-    return (await res.json()) as LemmaInspectorResponse;
+    if (params.ldaMode) qs.append('lda_mode', params.ldaMode);
+    if (params.numTopics) qs.append('num_topics', String(params.numTopics));
+    if (params.publishers && params.publishers.length > 0) {
+      qs.append('publishers', params.publishers.join(','));
+    }
+    if (params.year && params.year >= 1970) qs.append('year', String(params.year));
+    if (params.decade && params.decade >= 1970) qs.append('decade', String(params.decade));
+    if (params.provenanceTier && params.provenanceTier !== 'all') {
+      qs.append('provenance_tier', params.provenanceTier);
+    }
+    if (params.corpusScope) qs.append('corpus_scope', params.corpusScope);
+    qs.append('limit', String(params.limit ?? 60));
+    qs.append('offset', String(params.offset ?? 0));
+
+    return fetchJson<JsonRecord>(
+      `${API_BASE}/api/marc21-search?${qs.toString()}`,
+      { signal },
+      'MARC21 catalog search'
+    );
+  }
+
+  async fetchMarc21Document(params: Marc21DocumentParams, signal?: AbortSignal): Promise<JsonRecord> {
+    const qs = new URLSearchParams();
+    qs.append('title', params.title);
+    if (params.publisher) qs.append('publisher', params.publisher);
+    if (params.author) qs.append('author', params.author);
+    if (params.year !== undefined && params.year !== null) qs.append('year', String(params.year));
+    if (params.maxChunks) qs.append('max_chunks', String(params.maxChunks));
+
+    return fetchJson<JsonRecord>(
+      `${API_BASE}/api/marc21-document?${qs.toString()}`,
+      { signal },
+      'MARC21 document retrieval'
+    );
+  }
+
+  async inspectGermanLemma(
+    queryWord: string,
+    ldaMode?: LDAMode,
+    signal?: AbortSignal
+  ): Promise<LemmaInspectorResponse> {
+    const qs = new URLSearchParams({ q: queryWord, lda_mode: ldaMode || 'unsupervised' });
+    return fetchJson<LemmaInspectorResponse>(
+      `${API_BASE}/api/lemma-inspector?${qs.toString()}`,
+      { signal },
+      'German lemma inspection'
+    );
   }
 
   async updateTopicLabel(payload: {
@@ -309,27 +395,27 @@ export class HttpLDAClientAdapter implements LDAClientPort {
     regime_override?: string;
     apply_to_all_modes?: boolean;
   }): Promise<JsonRecord> {
-    const res = await fetch(`${API_BASE}/api/topic-labels`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      throw new Error(`Failed to update topic label: ${res.status}`);
-    }
-    return (await res.json()) as JsonRecord;
+    return fetchJson<JsonRecord>(
+      `${API_BASE}/api/topic-labels`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      'Topic label update'
+    );
   }
 
   async resetTopicLabel(topicId?: number): Promise<JsonRecord> {
-    const res = await fetch(`${API_BASE}/api/reset-topic-labels`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(topicId !== undefined ? { topic_id: topicId } : {}),
-    });
-    if (!res.ok) {
-      throw new Error(`Failed to reset topic label: ${res.status}`);
-    }
-    return (await res.json()) as JsonRecord;
+    return fetchJson<JsonRecord>(
+      `${API_BASE}/api/reset-topic-labels`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(topicId !== undefined ? { topic_id: topicId } : {}),
+      },
+      'Topic label reset'
+    );
   }
 }
 

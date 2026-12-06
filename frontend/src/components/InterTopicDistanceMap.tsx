@@ -282,11 +282,11 @@ export const InterTopicDistanceMap: React.FC<InterTopicDistanceMapProps> = ({
         return {
           word: kw.word,
           topicProb: kw.weight,
-          corpusProb: Number(Math.min(kw.weight * 1.6, pw * 2.4).toFixed(4)),
-          lift: Number(Math.max(1.05, Math.min(9.9, lift)).toFixed(2)),
+          corpusProb: Number(pw.toFixed(4)),
+          lift: Number(lift.toFixed(2)),
           relevance: Number(relevance.toFixed(3)),
           barPct: Math.min(100, (kw.weight / maxWeight) * 100),
-          corpusBarPct: Math.min(100, ((pw * 1.8) / maxWeight) * 100),
+          corpusBarPct: Math.min(100, (pw / maxWeight) * 100),
         };
       })
       .sort((a, b) => b.relevance - a.relevance);
