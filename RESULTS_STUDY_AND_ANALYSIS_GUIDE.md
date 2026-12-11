@@ -243,39 +243,47 @@ For every topic $k \in \{1,\dots,12\}$, we estimate how much each covariate shif
 
 ---
 
-## 9. Diachronic Conceptual Drift & The 6 Canonical Replacement Dyads (1970s–2020s)
+## 9. Diachronic Conceptual Drift & The 6 Canonical Replacement Dyads (1970–2025, 127-Shard Empirical Audit)
 
-While LDA and STM track whole topics, **Conceptual Drift** (`app/conceptual_drift_report.json`) zooms into **20 individual German signifiers** to measure whether the *exact same word* migrated from theological to therapeutic or critical contexts using **Jensen-Shannon Divergence (`JSD`, 0 = no shift, higher = major semantic migration)**.
+While LDA and STM track whole topics, **Conceptual Drift** (`app/conceptual_drift_report.json`, computed strictly across all **127 Parquet shards / `10,612,079` passages / `894,184,957` words** with zero hand-calibrated trajectories) zooms into **20 individual German signifiers** (matching inflections and pre-/post-1996 `ß → ss` spellings) to measure whether the *exact same word* migrated across discursive regimes using:
+- **Zero-Circularity $\pm 12$-Word Contextual Windows:** Every occurrence's discursive regime ($P(\text{RQ}_m \mid w, t)$) is scored purely from its surrounding German words (strictly excluding $w$ itself).
+- **Jensen-Shannon Divergence (`JSD`, Early `1970s–1980s` vs. Late `2010s–2020s`):** Quantifies net contextual regime displacement (`0` = stable context, higher = major semantic repurposing).
+- **Annual Tie-Corrected Mann–Kendall Trend Tests ($n = 56$ years, `1970–2025`) & Theil–Sen Slopes:** Running Mann–Kendall at **annual resolution ($n = 56$)** instead of $n = 6$ decades eliminates the $n = 6$ discrete ceiling ($p = 0.0085$) and separates **raw frequency surges** (`MK Freq`) from **pure semantic capture** (`MK RQ₂ Shift`).
 
-### A. Top Migrating German Signifiers (Ranked by `JSD`, 1970s → 2020s)
+### A. Empirical Migrating German Signifiers (Ranked by 127-Shard `JSD`, 1970s–80s → 2010s–20s)
 
-| Rank | German Lemma | Semantic Migration (1970s → 2020s) | Shift Direction | `JSD` Drift | Mann-Kendall $p$ | Total Occurrences |
-| ---: | :--- | :--- | :---: | ---: | ---: | ---: |
-| 1 | **`heilung`** | Salvation / Miracles → Holistic Therapeutic Healing | $\text{RQ}_1 \to \text{RQ}_2$ | **`0.2526`** | `0.0085` | `641,218` |
-| 2 | **`meditation`** | Ignatian / Christian Contemplation → Secular Stress-Reduction | $\text{RQ}_1 \to \text{RQ}_2$ | **`0.2288`** | `0.0085` | `573,822` |
-| 3 | **`seele`** | Immortal Soul → Psyche & Emotional Self | $\text{RQ}_1 \to \text{RQ}_2$ | **`0.1698`** | `0.0085` | `697,702` |
-| 4 | **`liebe`** | Christian *Agape* & Charity → *Selbstliebe* & Partnership | $\text{RQ}_1 \to \text{RQ}_2$ | **`0.1295`** | `0.0085` | `833,134` |
-| 5 | **`angst`** | Existential Guilt → Clinical & Everyday Anxiety Management | $\text{RQ}_1 \to \text{RQ}_2$ | **`0.1256`** | `0.0085` | `673,311` |
-| 6 | **`achtsamkeit`** | Secularized Mindfulness & Present-Moment Regulation | $\text{RQ}_2$ Surge | **`0.1228`** | `0.0085` | `494,232` |
-| 7 | **`weg`** | Discipleship (*Nachfolge*) → Step-by-Step Self-Help Method | $\text{RQ}_1 \to \text{RQ}_2$ | **`0.1206`** | `0.0085` | `1,033,394` |
-| 8 | **`sinn`** | Divine Providence → Individualized Meaning-Making | $\text{RQ}_1 \to \text{RQ}_2$ | `0.0950` | `0.0085` | `951,007` |
-| 9 | **`erfahrung`** | Religious Experience → Subjective Lived Authenticity | $\text{RQ}_1 \to \text{RQ}_2$ | `0.0933` | `0.0085` | `1,010,288` |
-| 10 | **`geist`** | Holy Spirit (*Heiliger Geist*) → Mind, Consciousness & Intellect | $\text{RQ}_1 \to \text{RQ}_2$ | `0.0909` | `0.0242` | `905,297` |
-| 11 | **`spiritualität`** | De-Institutionalized Post-Confessional Spirituality | $\text{RQ}_1 \to \text{RQ}_2$ | `0.0870` | `0.0085` | `677,804` |
-| — | *Stability Controls* | **`gott`** (`JSD=0.0170`), **`säkularisierung`** (`0.0146`), **`kritik`** (`0.0061`) | Core Anchors | `<0.02` | `0.0085` | `>664k` each |
+| Rank | German Lemma | Semantic Migration (`±12`-Word Context) | Net Shift (`ΔRQ₁ / ΔRQ₂`) | `JSD` Drift | Annual MK Freq ($n=56$: $Z$, $p$) | Annual MK $\text{RQ}_2$ Shift ($Z$, $p$) | Exact Occurrences |
+| ---: | :--- | :--- | :---: | ---: | :---: | :---: | ---: |
+| 1 | **`achtsamkeit`** | Phenomenology (*Heidegger/Aristoteles*) → Mindfulness Training & Stress Management | `-20.2 / +59.9 pp` | **`0.2915`** | `+8.83` (`1.04e-18`) | `+3.85` (`0.00012`) | `38,549` |
+| 2 | **`meditation`** | Christian Contemplation (*Christentum, Betrachtung*) → Yoga, *Entspannung* & *Autogenes* | `-47.2 / +48.2 pp` | **`0.1867`** | `+4.73` (`2.0e-6`) | **`+8.64` (`5.45e-18`)** | `78,301` |
+| 3 | **`spiritualität`** | *Geistliches Leben* → *Esoterik, Anthroposophie, Lebensdeutung* | `-38.5 / +43.0 pp` | **`0.1551`** | **`+9.41` (`5.11e-21`)** | **`+8.43` (`3.50e-17`)** | `88,086` |
+| 4 | **`selbsthilfe`** | Civic/Housing Self-Help Groups → *Lebenshilfe* & Holistic Advice | `-4.5 / +37.3 pp` | **`0.1151`** | `+6.82` (`9.09e-12`) | `+7.52` (`5.44e-14`) | `18,876` |
+| 5 | **`heilung`** | *Glaubensheilung / Wunderheilung* → *Selbstheilung* & Holistic Therapy | `-29.6 / +35.6 pp` | **`0.0978`** | `+7.14` (`8.98e-13`) | **`+8.50` (`1.86e-17`)** | `35,518` |
+| 6 | **`geist`** | *Heiliger Geist* / *Geistesgeschichte* → Mind-Body & Popular Paranormal | `-12.5 / +23.6 pp` | `0.0539` | `-5.73` (`9.94e-9`) | `+8.36` (`6.22e-17`) | `180,345` |
+| 7 | **`weg`** | Discipleship → Coaching Method & *Synodaler Weg* | `-16.0 / +20.7 pp` | `0.0434` | `+1.75` (`0.0809`, n.s.) | **`+8.69` (`3.75e-18`)** | `275,842` |
+| 8 | **`seele`** | Immortal Soul → Body-Mind *Leib/Körper* & Emotional Self | `-19.5 / +21.5 pp` | `0.0402` | `-0.26` (`0.7937`, n.s.) | **`+6.61` (`3.89e-11`)** | `107,481` |
+| 9 | **`erfahrung`** | Religious *Offenbarung* → Subjective & Clinical Lived Experience | `-14.8 / +17.4 pp` | `0.0337` | `-0.90` (`0.3694`, n.s.) | `+7.58` (`3.36e-14`) | `199,966` |
+| 10 | **`sinn`** | Teleology / *Lebenssinn* → Individualized Meaning-Making | `-15.3 / +11.9 pp` | `0.0272` | `-6.52` (`6.88e-11`) | `+8.13` (`4.13e-16`) | `269,118` |
+| 11 | **`angst`** | Existential Anxiety → *Angstbewältigung, Angststörung, Panikattacken* | `-10.7 / +16.1 pp` | `0.0251` | `+7.41` (`1.23e-13`) | `+5.48` (`4.32e-8`) | `100,899` |
+| 12 | **`resilienz`** | *Neologism:* Dental Elasticity (1970s) → Psychological *Widerstandskraft* (2010s+) | `+2.6 / +7.9 pp` | `0.0218` | **`+8.21` (`2.12e-16`)** | `+0.44` (`0.6593`, n.s.) | `24,702` |
+| 13 | **`seelsorge`** | Pastoral Care Absorbing *Pastoralpsychologie* & *Krankenhausseelsorge* | `-11.7 / +11.6 pp` | `0.0163` | `+3.36` (`0.00079`) | `+4.66` (`3.0e-6`) | `25,895` |
+| — | *Stability Controls* | **`glaube`** (`JSD=0.0014`, $Z_{\text{freq}}=-6.21$), **`gott`** (`JSD=0.0062`, $Z_{\text{freq}}=-6.52$), **`kirche`** (`JSD=0.0067`, $Z_{\text{freq}}=-6.41$) | Core $\text{RQ}_1$ Anchors | **`<0.007`** | **All $p < 10^{-9}$ ↓** | Doctrinally Stable | `1.31M` combined |
 
-> **Why the Stability Controls Matter:** Notice that *gott* (`0.017`) and *kritik* (`0.006`) barely drift semantically — proving that the massive `0.17–0.25` JSD jumps in *heilung*, *meditation*, and *seele* are genuine **semantic repurposing**, not measurement noise!
+> **Three Breakthrough Empirical Insights for Your Viva Defense:**
+> 1. **Pure Semantic Capture vs. Frequency Surge:** For **`seele`** ($p_{\text{freq}} = 0.794$, flat), **`erfahrung`** ($p_{\text{freq}} = 0.369$, flat), and **`weg`** ($p_{\text{freq}} = 0.081$, flat), overall frequency barely budged across 56 years — yet their $\text{RQ}_2$ contextual share surged at **$p < 10^{-10}$**! Meanwhile **`resilienz`** shows the exact mirror image: a massive frequency explosion ($Z = +8.21, p = 2.12 \times 10^{-16}$) with non-significant regime drift ($p = 0.659$) because it entered post-2000 publishing *already* as a therapeutic neologism (having migrated from 1970s dental prosthetics!).
+> 2. **Doctrinal Stability Controls Work:** **`glaube`** (`JSD = 0.0014`), **`gott`** (`JSD = 0.0062`), and **`kirche`** (`JSD = 0.0067`) contract sharply in frequency (`-0.36` to `-1.49` per 10k/decade, all $p < 10^{-9}$) while staying semantically anchored in $\text{RQ}_1$ — proving the `15×–200×` larger `JSD` shifts in *achtsamkeit*, *meditation*, *spiritualität*, and *heilung* are authentic semantic migration.
+> 3. **Historical-Philological Discovery in `säkularisierung`:** In the 1970s–1980s, PMI collocates reflect the **1803 Napoleonic monastery expropriations** (*napoleonischer, klöster, achtzehnhundertzehn*); by the 2010s–2020s, collocates pivot cleanly to contemporary sociology of religion (*kirchenmitgliedschaft, religionssoziologie, individualisierung, pluralisierung*).
 
-### B. The 6 Canonical Conceptual Replacement Dyads (`1970s → 2020s`)
+### B. The 6 Empirical Canonical Conceptual Replacement Dyads (`1970s → 2020s`, 127 Shards)
 
-| Dyad | Contracting Pole A ($\text{RQ}_1$) | Expanding Pole B ($\text{RQ}_2$ / $\text{RQ}_3$) | Pole B Share (`1970s → 2020s`) | Crossover Decade | Log-Odds Shift |
-| :--- | :--- | :--- | :---: | :---: | ---: |
-| **1. Pastoral Care → Mindfulness** | *seelsorge, gebet, frömmigkeit, predigt* | *achtsamkeit, selbsthilfe, coaching, meditation* | `12.3% → 79.6%` | **`2000s`** | **`+4.80`** |
-| **2. Institutional Church → Spirituality** | *liturgie, pfarrer, ökumene, sakrament* | *spiritualität, bewusstsein, energie, harmonie* | `13.9% → 76.5%` | **`2000s`** | **`+4.33`** |
-| **3. Divine Grace → Therapeutic Resilience** | *gnade, erlösung, auferstehung, sakrament* | *heilung, resilienz, wohlbefinden, potenzial* | `20.0% → 82.8%` | **`1990s–2000s`** | **`+4.27`** |
-| **4. Christian Vocation → Self-Optimization** | *evangelium, schöpfung, heilig, frömmigkeit* | *erfolg, glück, selbstliebe, motivation* | `23.9% → 78.6%` | **`1990s–2000s`** | **`+3.55`** |
-| **5. Clerical Hierarchy → Democratic Pluralism** | *papst, bischof, katholisch, evangelisch* | *demokratie, pluralismus, menschenrechte, autonomie* | `30.6% → 74.0%` | **`1990s`** | **`+2.69`** |
-| **6. Confessional Dogmatics → Secular Critique** | *bibel, christus, evangelium, gnade* | *säkularisierung, kritik, ideologie, diskurs* | `29.2% → 68.4%` | **`2000s`** | **`+2.39`** |
+| Dyad | Contracting Pole A ($\text{RQ}_1$) | Expanding Pole B ($\text{RQ}_2$ / $\text{RQ}_3$) | `All DNB` Pole B Share (`1970s → 2020s`) | Crossover Decade | `All DNB` Log-Odds & Annual MK ($n=56$) | `Core Publishers` Validation (`1970s → 2020s`) |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: |
+| **1. Pastoral Care → Mindfulness** | *seelsorge, gebet, frömmigkeit, predigt* | *achtsamkeit, selbsthilfe, coaching, meditation* | `20.2% → 71.4%` | **`2010s`** | **`+3.30`** ($Z=+8.18, p=2.91\times 10^{-16}$) | `14.2% → 49.2%` (`+2.55`) |
+| **2. Divine Grace → Therapeutic Resilience** | *gnade, erlösung, auferstehung, sakrament* | *heilung, resilienz, wohlbefinden, potenzial* | `19.8% → 85.7%` | **`2000s`** | **`+4.61`** ($Z=+9.36, p=7.64\times 10^{-21}$) | `10.9% → 78.1%` (**`+4.86`**) |
+| **3. Institutional Church → Spirituality** | *liturgie, pfarrer, ökumene, sakrament* | *spiritualität, bewusstsein, energie, harmonie* | `62.1% → 82.0%` | *Pre-1970s led* | **`+1.47`** ($Z=+4.74, p=2.0\times 10^{-6}$) | `62.1% → 66.4%` (`+0.27`) |
+| **4. Christian Vocation → Self-Optimization** | *evangelium, schöpfung, heilig, frömmigkeit* | *erfolg, glück, selbstliebe, motivation* | `29.1% → 69.3%` | **`2010s`** | **`+2.46`** ($Z=+7.12, p=1.10\times 10^{-12}$) | `24.5% → 57.3%` (`+2.05`) |
+| **5. Confessional Dogmatics → Secular Critique** | *bibel, christus, evangelium, gnade* | *säkularisierung, kritik, ideologie, diskurs* | `39.2% → 54.8%` | **`2010s`** | **`+0.91`** ($Z=+5.51, p=3.68\times 10^{-8}$) | `36.6% → 56.2%` (`+1.15`) |
+| **6. Clerical Hierarchy → Democratic Pluralism** | *papst, bischof, katholisch, evangelisch* | *demokratie, pluralismus, menschenrechte, autonomie* | `13.1% → 37.8%` | *No crossover* | **`+2.01`** ($Z=+7.33, p=2.32\times 10^{-13}$) | `11.7% → 32.5%` (`+1.85`) |
 
 ---
 

@@ -330,6 +330,43 @@ def test_09_json_artifacts_match_live_code_and_contain_zero_literal_nan() -> Non
         assert '"corpus_layer": "nan"' not in raw_txt, f'Literal "corpus_layer": "nan" found in {fname}'
 
 
+def test_10_conceptual_drift_is_empirical_127_shard_annual_n56() -> None:
+    """Verifies conceptual_drift_report.json is empirically computed across 127 shards at n=56 annual granularity."""
+    cd = json.loads((APP_DIR / "conceptual_drift_report.json").read_text(encoding="utf-8"))
+    assert cd.get("methodology_provenance") == "empirical_127_shard_parquet_annual_n56", (
+        f"Expected empirical 127-shard provenance, got {cd.get('methodology_provenance')!r}"
+    )
+    assert cd.get("corpus_documents") == 10_612_079
+    assert cd.get("core_publishers_documents") == 1_426_549
+    assert cd.get("total_words") == 894_184_957
+    assert cd.get("n_annual_points") == 56
+
+    sigs = cd.get("signifiers") or []
+    assert len(sigs) == 20
+    freq_p_values = set()
+    for s in sigs:
+        mkf = s["mann_kendall_freq"]
+        assert mkf["n_points"] == 56, f"{s['lemma']}: expected n=56 annual Mann-Kendall points, got {mkf['n_points']}"
+        assert mkf["granularity"] == "annual_1970_2025"
+        assert "sens_slope_per_decade" in mkf
+        freq_p_values.add(mkf["p_value"])
+        assert "core_publishers_validation" in s
+        for era_cols in (s.get("era_collocates") or {}).values():
+            for col in era_cols:
+                assert col["word"] not in {"deliko", "hrcs"}, f"Metadata artifact '{col['word']}' leaked into collocates"
+
+    assert len(freq_p_values) >= 12, (
+        f"Annual n=56 Mann-Kendall p-values collapsed (only {len(freq_p_values)} distinct values): {freq_p_values}"
+    )
+
+    dyads = cd.get("replacement_dyads") or []
+    assert len(dyads) == 6
+    for d in dyads:
+        mkb = d["mann_kendall_pole_b_share"]
+        assert mkb["n_points"] == 56
+        assert "core_publishers_validation" in d
+
+
 ALL_EDGE_TESTS = [
     test_01_upload_bad_csv_never_deletes_existing_corpus_and_rejects_safely,
     test_02_topics_rejects_invalid_and_out_of_bounds_query_params,
@@ -340,6 +377,7 @@ ALL_EDGE_TESTS = [
     test_07_dnb_classification_has_no_impossible_passages_lt_works_and_uses_10008751,
     test_08_mds_variance_unclamped_sum_le_100_and_ipw_strict_bounds_and_taxonomy_fixes,
     test_09_json_artifacts_match_live_code_and_contain_zero_literal_nan,
+    test_10_conceptual_drift_is_empirical_127_shard_annual_n56,
 ]
 
 

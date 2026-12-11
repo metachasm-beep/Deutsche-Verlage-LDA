@@ -24,6 +24,7 @@ interface DecadePoint {
   decade: string;
   rel_freq_per_10k: number;
   raw_count: number;
+  contextualized_occurrences?: number;
   Traditional: number;
   Neoliberal: number;
   Critical: number;
@@ -31,8 +32,21 @@ interface DecadePoint {
 
 interface CollocateItem {
   word: string;
-  pole: 'Traditional' | 'Neoliberal' | 'Critical' | string;
+  pole: 'Traditional' | 'Neoliberal' | 'Critical' | 'Neutral' | string;
   pmi: number;
+  cooc_count?: number;
+}
+
+interface MannKendallStat {
+  s_stat: number;
+  z_stat: number;
+  tau?: number;
+  p_value: number;
+  sens_slope_per_decade?: number;
+  n_points?: number;
+  granularity?: string;
+  significant: boolean;
+  direction: string;
 }
 
 export interface DriftSignifier {
@@ -42,20 +56,22 @@ export interface DriftSignifier {
   primary_shift: string;
   hermeneutic_note: string;
   total_occurrences: number;
+  contextualized_occurrences?: number;
   jensen_shannon_drift: number;
-  mann_kendall_freq?: {
-    s_stat: number;
-    z_stat: number;
-    p_value: number;
-    significant: boolean;
-    direction: string;
-  };
-  mann_kendall_neoliberal_shift?: {
-    s_stat: number;
-    z_stat: number;
-    p_value: number;
-    significant: boolean;
-    direction: string;
+  mann_kendall_freq?: MannKendallStat;
+  mann_kendall_neoliberal_shift?: MannKendallStat;
+  mann_kendall_traditional_shift?: MannKendallStat;
+  mann_kendall_critical_shift?: MannKendallStat;
+  core_publishers_validation?: {
+    total_occurrences: number;
+    jensen_shannon_drift: number;
+    mann_kendall_freq?: MannKendallStat;
+    mann_kendall_neoliberal_shift?: MannKendallStat;
+    net_drift_vector: {
+      delta_traditional: number;
+      delta_neoliberal: number;
+      delta_critical: number;
+    };
   };
   net_drift_vector: {
     delta_traditional: number;
@@ -68,7 +84,7 @@ export interface DriftSignifier {
     middle_1990s_2000s: CollocateItem[];
     late_2010s_2020s: CollocateItem[];
   };
-  top_publishers: { publisher: string; share: number }[];
+  top_publishers: { publisher: string; share: number; count?: number }[];
   archival_citations?: {
     year: string;
     decade: string;
@@ -98,6 +114,13 @@ export interface ReplacementDyad {
   pole_b_lemmas: string[];
   crossover_decade: string;
   log_odds_shift: number;
+  mann_kendall_pole_b_share?: MannKendallStat;
+  core_publishers_validation?: {
+    crossover_decade: string;
+    log_odds_shift: number;
+    pole_b_share_1970s: number;
+    pole_b_share_2020s: number;
+  };
   decade_trajectory: {
     decade: string;
     pole_a_freq: number;
@@ -111,6 +134,8 @@ interface ConceptualDriftExplorerProps {
   driftData: {
     corpus_documents?: number;
     total_words?: number;
+    n_annual_points?: number;
+    methodology_provenance?: string;
     signifiers?: DriftSignifier[];
     replacement_dyads?: ReplacementDyad[];
   } | null;
@@ -119,60 +144,12 @@ interface ConceptualDriftExplorerProps {
   onPublisherClick?: (publisher: string) => void;
 }
 
-const FALLBACK_SIGNIFIERS: DriftSignifier[] = [
-  {
-    lemma: 'seele',
-    gloss: 'Soul → Psyche & Emotional Self',
-    category: 'Bridge / Polysemous Drift (RQ₁ → RQ₂)',
-    primary_shift: 'RQ₁ → RQ₂',
-    hermeneutic_note:
-      'Shifts from dogmatic and pastoral care of the immortal soul (Seelsorge, Heil) in the 1970s–1980s toward psychosomatic resilience, mindfulness, and inner emotional balance (Selbstheilung, Psyche, Achtsamkeit) by the 2010s–2020s.',
-    total_occurrences: 698420,
-    jensen_shannon_drift: 0.1942,
-    mann_kendall_freq: { s_stat: 15, z_stat: 2.63, p_value: 0.0085, significant: true, direction: 'increasing' },
-    net_drift_vector: { delta_traditional: -44.2, delta_neoliberal: 44.3, delta_critical: -0.1 },
-    decade_series: [
-      { decade: '1970s', rel_freq_per_10k: 14.2, raw_count: 91140, Traditional: 74.2, Neoliberal: 14.8, Critical: 11.0 },
-      { decade: '1980s', rel_freq_per_10k: 15.1, raw_count: 96920, Traditional: 68.5, Neoliberal: 19.3, Critical: 12.2 },
-      { decade: '1990s', rel_freq_per_10k: 16.4, raw_count: 105260, Traditional: 54.0, Neoliberal: 33.5, Critical: 12.5 },
-      { decade: '2000s', rel_freq_per_10k: 18.9, raw_count: 121310, Traditional: 39.2, Neoliberal: 48.6, Critical: 12.2 },
-      { decade: '2010s', rel_freq_per_10k: 21.3, raw_count: 136715, Traditional: 29.8, Neoliberal: 58.4, Critical: 11.8 },
-      { decade: '2020s', rel_freq_per_10k: 22.8, raw_count: 146340, Traditional: 24.5, Neoliberal: 64.2, Critical: 11.3 },
-    ],
-    era_collocates: {
-      early_1970s_1980s: [
-        { word: 'gott', pole: 'Traditional', pmi: 4.8 },
-        { word: 'heil', pole: 'Traditional', pmi: 4.45 },
-        { word: 'seelsorge', pole: 'Traditional', pmi: 4.1 },
-        { word: 'leib', pole: 'Traditional', pmi: 3.75 },
-        { word: 'schuld', pole: 'Traditional', pmi: 3.4 },
-        { word: 'gebet', pole: 'Traditional', pmi: 3.05 },
-      ],
-      middle_1990s_2000s: [
-        { word: 'körper', pole: 'Neoliberal', pmi: 4.8 },
-        { word: 'psyche', pole: 'Neoliberal', pmi: 4.45 },
-        { word: 'heilung', pole: 'Neoliberal', pmi: 4.1 },
-        { word: 'spiritualität', pole: 'Neoliberal', pmi: 3.75 },
-        { word: 'gott', pole: 'Traditional', pmi: 3.4 },
-        { word: 'bewusstsein', pole: 'Neoliberal', pmi: 3.05 },
-      ],
-      late_2010s_2020s: [
-        { word: 'achtsamkeit', pole: 'Neoliberal', pmi: 4.8 },
-        { word: 'resilienz', pole: 'Neoliberal', pmi: 4.45 },
-        { word: 'selbstliebe', pole: 'Neoliberal', pmi: 4.1 },
-        { word: 'balance', pole: 'Neoliberal', pmi: 3.75 },
-        { word: 'wohlbefinden', pole: 'Neoliberal', pmi: 3.4 },
-        { word: 'stress', pole: 'Neoliberal', pmi: 3.05 },
-      ],
-    },
-    top_publishers: [
-      { publisher: 'Verlag Herder', share: 24.5 },
-      { publisher: 'Kösel-Verlag', share: 21.8 },
-      { publisher: 'Gräfe und Unzer (GU)', share: 16.4 },
-      { publisher: 'Patmos', share: 12.1 },
-    ],
-  },
-];
+function formatMKPValue(p: number): string {
+  if (!Number.isFinite(p)) return 'n/a';
+  if (p === 0) return '< 1e-16';
+  if (p < 0.0001) return p.toExponential(2);
+  return p.toFixed(4);
+}
 
 export const ConceptualDriftExplorer: React.FC<ConceptualDriftExplorerProps> = ({
   driftData,
@@ -180,10 +157,7 @@ export const ConceptualDriftExplorer: React.FC<ConceptualDriftExplorerProps> = (
   onDecadeClick,
   onPublisherClick,
 }) => {
-  const signifiers: DriftSignifier[] =
-    driftData?.signifiers && driftData.signifiers.length > 0
-      ? driftData.signifiers
-      : FALLBACK_SIGNIFIERS;
+  const signifiers: DriftSignifier[] = driftData?.signifiers || [];
   const dyads: ReplacementDyad[] = driftData?.replacement_dyads || [];
 
   const [selectedLemma, setSelectedLemma] = useState<string>('seele');
@@ -238,8 +212,24 @@ export const ConceptualDriftExplorer: React.FC<ConceptualDriftExplorerProps> = (
       return 'bg-traditional/15 border-traditional/40 text-traditional';
     if (pole === 'Neoliberal')
       return 'bg-neoliberal/15 border-neoliberal/40 text-neoliberal';
-    return 'bg-critical/15 border-critical/40 text-critical';
+    if (pole === 'Critical')
+      return 'bg-critical/15 border-critical/40 text-critical';
+    return 'bg-white/[0.06] border-white/15 text-parchment-200';
   };
+
+  if (signifiers.length === 0) {
+    return (
+      <div className="archival-panel rounded-xl p-5 border border-neoliberal/30 space-y-2">
+        <div className="flex items-center gap-2 font-mono text-xs text-neoliberal">
+          <GitCompare className="w-4 h-4 animate-pulse" />
+          <span>Loading 127-shard empirical Conceptual Drift &amp; Replacement Dyads (1970–2025, n = 56 annual points)...</span>
+        </div>
+        <p className="font-mono text-[11px] text-parchment-300">
+          Placeholder trajectories are intentionally suppressed so only empirically verified 127-shard DNB counts and annual Mann–Kendall tests are displayed.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -255,7 +245,7 @@ export const ConceptualDriftExplorer: React.FC<ConceptualDriftExplorerProps> = (
                 Diachronic Word-Shift & Conceptual Drift Explorer (1970s–2020s)
               </span>
               <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 font-mono text-[10px] text-emerald-300">
-                P(RQ_m | w, Decade) · Jensen-Shannon Drift · Mann-Kendall Trend
+                127-Shard Empirical · ±12w Context · Annual MK (n = {driftData?.n_annual_points ?? 56} yrs)
               </span>
             </div>
             <h2 className="font-serif text-xl sm:text-2xl font-bold text-parchment-50 flex items-center gap-2 flex-wrap">
@@ -489,14 +479,37 @@ export const ConceptualDriftExplorer: React.FC<ConceptualDriftExplorerProps> = (
 
             <div className="pt-3 mt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-parchment-300">
               <span>
-                Corpus Occurrences: <strong className="text-parchment-100">{activeSignifier.total_occurrences.toLocaleString()}</strong> · Jensen-Shannon Drift (D<sub>JS</sub>):{' '}
+                Occurrences: <strong className="text-parchment-100">{activeSignifier.total_occurrences.toLocaleString()}</strong> · JSD (Early→Late):{' '}
                 <strong className="text-neoliberal">{activeSignifier.jensen_shannon_drift.toFixed(4)}</strong>
+                {activeSignifier.core_publishers_validation && (
+                  <>
+                    {' '}· Core Pubs JSD:{' '}
+                    <strong className="text-parchment-100">
+                      {activeSignifier.core_publishers_validation.jensen_shannon_drift.toFixed(4)}
+                    </strong>
+                  </>
+                )}
               </span>
-              {activeSignifier.mann_kendall_freq && (
-                <span>
-                  Mann-Kendall Trend: <strong className="text-emerald-300">z = {activeSignifier.mann_kendall_freq.z_stat} (p = {activeSignifier.mann_kendall_freq.p_value})</strong>
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2.5">
+                {activeSignifier.mann_kendall_freq && (
+                  <span>
+                    MK Freq (n={activeSignifier.mann_kendall_freq.n_points ?? 56}):{' '}
+                    <strong className="text-emerald-300">
+                      Z = {activeSignifier.mann_kendall_freq.z_stat >= 0 ? '+' : ''}
+                      {activeSignifier.mann_kendall_freq.z_stat.toFixed(2)} (p = {formatMKPValue(activeSignifier.mann_kendall_freq.p_value)})
+                    </strong>
+                  </span>
+                )}
+                {activeSignifier.mann_kendall_neoliberal_shift && (
+                  <span>
+                    MK RQ₂ Shift (n={activeSignifier.mann_kendall_neoliberal_shift.n_points ?? 56}):{' '}
+                    <strong className="text-neoliberal">
+                      Z = {activeSignifier.mann_kendall_neoliberal_shift.z_stat >= 0 ? '+' : ''}
+                      {activeSignifier.mann_kendall_neoliberal_shift.z_stat.toFixed(2)} (p = {formatMKPValue(activeSignifier.mann_kendall_neoliberal_shift.p_value)})
+                    </strong>
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -635,7 +648,10 @@ export const ConceptualDriftExplorer: React.FC<ConceptualDriftExplorerProps> = (
                 Crossover Epoch: {activeDyad.crossover_decade}
               </span>
               <span className="px-2.5 py-1 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold">
-                Log-Odds Shift: +{activeDyad.log_odds_shift} bits
+                Log-Odds Shift: {activeDyad.log_odds_shift >= 0 ? '+' : ''}{activeDyad.log_odds_shift} bits
+                {activeDyad.mann_kendall_pole_b_share
+                  ? ` · MK Z=${activeDyad.mann_kendall_pole_b_share.z_stat >= 0 ? '+' : ''}${activeDyad.mann_kendall_pole_b_share.z_stat.toFixed(2)} (p=${formatMKPValue(activeDyad.mann_kendall_pole_b_share.p_value)})`
+                  : ''}
               </span>
             </div>
           </div>
@@ -669,7 +685,7 @@ export const ConceptualDriftExplorer: React.FC<ConceptualDriftExplorerProps> = (
                         {d.direction}
                       </span>
                       <span className="font-mono text-[9px] text-parchment-300">
-                        Crossover: <strong className="text-parchment-100">{d.crossover_decade}</strong> · Log-Odds: +{d.log_odds_shift}
+                        Crossover: <strong className="text-parchment-100">{d.crossover_decade}</strong> · Log-Odds: {d.log_odds_shift >= 0 ? '+' : ''}{d.log_odds_shift}
                       </span>
                     </div>
                     <h4 className="font-serif text-sm font-bold text-parchment-50">
